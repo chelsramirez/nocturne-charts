@@ -2405,12 +2405,22 @@ function unwrapRing(flat: number[]): [number, number][] {
 }
 
 // (Personal seasonal readings removed for public zero-data edition)
+type TopAstroAction = "natal" | "globe" | "map" | "compare" | "relocation" | "family";
+interface TopAstroCommand { seq: number; action: TopAstroAction; }
+interface TopAstroState { system: "birthchart" | "astrocartography"; step: FlowStep; view: AstroViewMode; relocation: boolean; film: boolean; }
+
 function AstroWorkspace({
+  section = "birthchart",
+  topCommand = null,
+  onTopState,
   syncedPersonId,
   syncedPlain,
   onSelectPerson,
   externalPeople = [],
 }: {
+  section?: "birthchart" | "astrocartography";
+  topCommand?: TopAstroCommand | null;
+  onTopState?: (state: TopAstroState) => void;
   syncedPersonId: string;
   syncedPlain: boolean;
   onSelectPerson: (astroId: string) => void;
@@ -2419,7 +2429,7 @@ function AstroWorkspace({
   const theme = useGrokTheme();
 
   // Primary UI state
-  const [view, setView] = useState<AstroViewMode>("globe");
+  const [view, setView] = useState<AstroViewMode>(section === "astrocartography" ? "globe" : "wheel");
   const [zodiac, setZodiac] = useState<ZodiacMode>("both");
   const [filmMode, setFilmMode] = useState<boolean>(false);
   const [leftOpen, setLeftOpen] = useState<boolean>(false);
@@ -2454,7 +2464,8 @@ function AstroWorkspace({
   const [newLat, setNewLat] = useState<string>("40.71");
   const [newLon, setNewLon] = useState<string>("-74.01");
   const [addErr, setAddErr] = useState<string>("");
-  const [step, setStep] = useState<FlowStep>(1);
+  const [step, setStep] = useState<FlowStep>(section === "astrocartography" ? 1 : 2);
+  const [relocationOnly, setRelocationOnly] = useState<boolean>(false);
   const [langMode, setLangMode] = useState<LangMode>(syncedPlain ? "plain" : "pro");
   const plain = langMode === "plain";
   useEffect(() => {
@@ -2502,6 +2513,7 @@ function AstroWorkspace({
   };
 
   const goStep = (next: FlowStep) => {
+    setRelocationOnly(false);
     setStep(next);
     if (next !== 3) setCompareFromFamily(false);
     setPeopleOpen(false);
@@ -2525,6 +2537,27 @@ function AstroWorkspace({
     if (!peopleReady) return;
     writeSavedPeople(people, activePersonId, partnerPersonId, personMode);
   }, [people, activePersonId, partnerPersonId, personMode, peopleReady]);
+
+  useEffect(() => {
+    if (!topCommand) return;
+    const action = topCommand.action;
+    setFilmMode(false);
+    if (action === "natal") goStep(2);
+    else if (action === "globe" || action === "map") {
+      goStep(1);
+      setView(action);
+    } else if (action === "compare") goStep(3);
+    else if (action === "family") goStep(4);
+    else if (action === "relocation") {
+      goStep(2);
+      setRelocationOnly(true);
+      setDeepOpen((prev: Record<string, boolean>) => ({ ...prev, relocation: true }));
+    }
+  }, [topCommand]);
+
+  useEffect(() => {
+    if (onTopState) onTopState({ system: section, step, view, relocation: relocationOnly, film: filmMode });
+  }, [section, step, view, relocationOnly, filmMode, onTopState]);
 
   const filteredPeople = useMemo(() => {
     const q = peopleQuery.trim().toLowerCase();
@@ -4099,7 +4132,7 @@ function AstroWorkspace({
 
   return (
     <div
-      data-testid="birthchart-workspace"
+      data-testid={section === "astrocartography" ? "astrocartography-workspace" : "birthchart-workspace"}
       style={{
         position: "relative",
         width: "100%",
@@ -4385,44 +4418,9 @@ function AstroWorkspace({
 
       
 
-      {/* 4-STEP GUIDED NAVIGATION */}
-      {!filmMode && (
-        <nav aria-label="Guided steps" style={{ display: "grid", gridTemplateColumns: narrow ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 8, marginBottom: 16 }}>
-          {([
-            [1, "1. 3D Globe & Places"],
-            [2, "2. Birth Chart"],
-            [3, "3. Compare"],
-            [4, "4. Family (" + people.length + ")"],
-          ] as [FlowStep, string][]).map(([id, label]) => {
-            const active = step === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={active ? "step" : undefined}
-                onClick={() => goStep(id)}
-                style={{
-                  cursor: "pointer",
-                  padding: narrow ? "10px 8px" : "11px 12px",
-                  borderRadius: 12,
-                  fontSize: narrow ? 12.5 : 14,
-                  fontWeight: active ? 700 : 550,
-                  fontFamily: theme.font.family,
-                  backgroundColor: active ? "#f5b942" : "#11172d",
-                  border: "1px solid " + (active ? "#f5b942" : "rgba(148, 163, 184, 0.16)"),
-                  color: active ? "#070913" : "#94a3b8",
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </nav>
-      )}
 
+
+      <div style={{ display: relocationOnly ? "none" : "contents" }}>
       {step === 1 && !filmMode && (
         <div style={{ ...panelGlass, padding: narrow ? "12px 14px" : "14px 18px", marginBottom: 12 }}>
           <div style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "#f5b942", fontWeight: 700 }}>
@@ -4871,6 +4869,7 @@ function AstroWorkspace({
           </div>
         );
       })()}
+      </div>
       {/* Relocation Comparison View */}
       {step === 2 && deepOpen.relocation && (
         <div
@@ -5785,7 +5784,7 @@ function AstroWorkspace({
       )}
 
       {/* Left Collapsible Layer Sidebar */}
-      {!filmMode && (step === 1 || step === 2) && leftOpen && (
+      {!relocationOnly && !filmMode && (step === 1 || step === 2) && leftOpen && (
         <div
           style={
             { position: "relative", width: "100%", marginBottom: 12, pointerEvents: "auto" }
@@ -5964,7 +5963,7 @@ function AstroWorkspace({
       )}
 
       {/* Right Collapsible Reading Panel */}
-      {!filmMode && (step === 1 || step === 2) && rightOpen && (
+      {!relocationOnly && !filmMode && (step === 1 || step === 2) && rightOpen && (
         <div
           style={
             { position: "relative", width: "100%", marginBottom: 12, pointerEvents: "auto" }
@@ -6265,7 +6264,7 @@ function AstroWorkspace({
       )}
 
       {/* Compact one-line selection summary when the Reading panel is closed */}
-      {!filmMode && (step === 1 || step === 2) && summaryOpen && !rightOpen && (
+      {!relocationOnly && !filmMode && (step === 1 || step === 2) && summaryOpen && !rightOpen && (
         <div
           style={{
             position: "relative",
@@ -6649,7 +6648,7 @@ function AstroWorkspace({
             </button>
           ) : <span />}
           {step === 1 && (
-            <button type="button" onClick={() => goStep(2)} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: "#f5b942", border: "1px solid #f5b942", color: "#070913", fontWeight: 700, fontSize: 13, fontFamily: theme.font.family }}>Next: 2. Birth Chart →</button>
+            <button type="button" onClick={() => goStep(3)} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: "#f5b942", border: "1px solid #f5b942", color: "#070913", fontWeight: 700, fontSize: 13, fontFamily: theme.font.family }}>Next: Compare →</button>
           )}
           {step === 2 && (
             <button type="button" onClick={() => goStep(3)} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: "#f5b942", border: "1px solid #f5b942", color: "#070913", fontWeight: 700, fontSize: 13, fontFamily: theme.font.family }}>Next: 3. Compare →</button>
@@ -6673,7 +6672,7 @@ function AstroWorkspace({
 // UNIFIED 3-SYSTEM SHELL + DESTINY MATRIX + HUMAN DESIGN / 64 Gates
 // ============================================================================
 
-type SystemId = "birthchart" | "destiny" | "humandesign";
+type SystemId = "birthchart" | "astrocartography" | "destiny" | "humandesign";
 type DmSubTab = "matrix" | "chapter" | "compare" | "family";
 
 function hdIdToAstroId(hdId: string): string {
@@ -9109,14 +9108,50 @@ export default function App() {
   const [activeSystem, setActiveSystem] = useState<SystemId>("birthchart");
   const [dmSubTab, setDmSubTab] = useState<DmSubTab>("matrix");
   const [activeTab, setActiveTab] = useState<TabId>("bodygraph");
-  const switchSystem = (sys: SystemId) => {
-    setActiveSystem(sys);
-    setPeopleDrawerOpen(false);
-    try {
+  const topNavRef = useRef<HTMLDivElement | null>(null);
+  const [astroNav, setAstroNav] = useState<TopAstroState>({ system: "birthchart", step: 2, view: "wheel", relocation: false, film: false });
+  const [astroCommand, setAstroCommand] = useState<TopAstroCommand | null>(null);
+  const astroSeq = useRef<number>(0);
+  const reportAstroNav = useCallback((state: TopAstroState) => {
+    setAstroNav((prev: TopAstroState) =>
+      prev.system === state.system && prev.step === state.step && prev.view === state.view && prev.relocation === state.relocation && prev.film === state.film
+        ? prev
+        : state
+    );
+  }, []);
+  const scrollNavigationTop = () => {
+    if (typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      const el = topNavRef.current;
+      if (el) {
+        let node: HTMLElement | null = el.parentElement;
+        while (node && node !== document.body && node !== document.documentElement) {
+          const oy = window.getComputedStyle(node).overflowY;
+          if ((oy === "auto" || oy === "scroll") && node.scrollHeight > node.clientHeight + 2) node.scrollTop = 0;
+          node = node.parentElement;
+        }
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch {
-      // ignore
+    });
+  };
+  const sendAstroNav = (action: TopAstroAction) => {
+    astroSeq.current += 1;
+    setAstroCommand({ seq: astroSeq.current, action });
+  };
+  const switchSystem = (sys: SystemId) => {
+    setPeopleDrawerOpen(false);
+    setShowAddForm(false);
+    if (sys !== activeSystem) {
+      setAstroCommand(null);
+      if (sys === "birthchart" || sys === "astrocartography") {
+        setAstroNav({ system: sys, step: sys === "birthchart" ? 2 : 1, view: sys === "birthchart" ? "wheel" : "globe", relocation: false, film: false });
+      }
+      if (sys === "destiny") setDmSubTab("matrix");
+      if (sys === "humandesign") setActiveTab("bodygraph");
     }
+    setActiveSystem(sys);
+    scrollNavigationTop();
   };
   const goDmStep = (sub: DmSubTab) => {
     setDmSubTab(sub);
@@ -11235,6 +11270,370 @@ export default function App() {
       }}
     >
       <div style={{ maxWidth: 1260, margin: "0 auto" }}>
+        {/* FOUR PRIMARY SYSTEMS */}
+        <div ref={topNavRef} data-testid="top-navigation" style={{ scrollMarginTop: 0, marginBottom: 16 }}>
+          <nav
+            aria-label="Map system switcher"
+            data-testid="system-switcher"
+            style={{
+              display: "grid",
+              gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))",
+              gap: isMobile ? 8 : 10,
+              padding: isMobile ? 6 : 8,
+              borderRadius: 18,
+              backgroundColor: "#070913",
+              border: "1px solid rgba(245, 185, 66, 0.55)",
+            }}
+          >
+            {([
+              { id: "birthchart" as SystemId, label: "Birth Chart", sub: "Tropical & Vedic" },
+              { id: "astrocartography" as SystemId, label: "Astrocartography", sub: "3D Globe & Map" },
+              { id: "destiny" as SystemId, label: "Destiny Matrix", sub: "22 Arcana" },
+              { id: "humandesign" as SystemId, label: "Human Design", sub: "64 Gates & BodyGraph" },
+            ]).map((sys) => {
+              const on = activeSystem === sys.id;
+              return (
+                <button
+                  key={sys.id}
+                  type="button"
+                  data-testid={"sys-" + sys.id}
+                  aria-pressed={on}
+                  aria-controls="system-submenu"
+                  onClick={() => switchSystem(sys.id)}
+                  style={{
+                    cursor: "pointer",
+                    minHeight: isMobile ? 62 : 72,
+                    padding: isMobile ? "10px 4px" : "12px 14px",
+                    borderRadius: 13,
+                    border: "2px solid " + (on ? "#f5b942" : "rgba(245, 185, 66, 0.45)"),
+                    backgroundColor: on ? "#f5b942" : "#0d1020",
+                    color: on ? "#070913" : "#f5b942",
+                    boxShadow: on ? "0 0 0 2px rgba(245, 185, 66, 0.25)" : "none",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 3,
+                    textAlign: "center",
+                    minWidth: 0,
+                    fontFamily: fontStack,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <span style={{ fontSize: isMobile ? 16 : 19, lineHeight: 1.15, fontWeight: 800, letterSpacing: "-0.02em", maxWidth: "100%", overflowWrap: "anywhere" }}>
+                    {sys.label}
+                  </span>
+                  <span style={{ fontSize: 11.5, fontWeight: 500, color: on ? "#211a0b" : "#c9c3b3", maxWidth: "100%" }}>
+                    {sys.sub}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {(() => {
+            type SubItem = { id: string; label: string; active: boolean; run: () => void };
+            const isAstro = activeSystem === "birthchart" || activeSystem === "astrocartography";
+            const astro = isAstro && astroNav.system === activeSystem
+              ? astroNav
+              : { system: activeSystem, step: activeSystem === "astrocartography" ? 1 : 2, view: activeSystem === "astrocartography" ? "globe" : "wheel", relocation: false, film: false };
+            if (isAstro && astro.film) return null;
+
+            const items: SubItem[] = [];
+            items.push({
+              id: "profiles",
+              label: "Profiles (" + allPeople.length + ")",
+              active: peopleDrawerOpen,
+              run: () => {
+                setPeopleDrawerOpen((v: boolean) => !v);
+                setShowAddForm(false);
+              },
+            });
+
+            const compareActive = isAstro ? astro.step === 3 : activeSystem === "destiny" ? dmSubTab === "compare" : activeTab === "compare";
+            const familyActive = isAstro ? astro.step === 4 : activeSystem === "destiny" ? dmSubTab === "family" : activeTab === "family";
+            items.push({
+              id: "compare",
+              label: activeSystem === "astrocartography" ? "Compare People" : "Compare",
+              active: compareActive,
+              run: () => {
+                if (isAstro) sendAstroNav("compare");
+                else if (activeSystem === "destiny") goDmStep("compare");
+                else {
+                  if (activeTab !== "compare") setTabBeforeCompare(activeTab);
+                  goStep("compare");
+                }
+              },
+            });
+            if (activeSystem === "astrocartography") {
+              items.push({ id: "relocation", label: "Relocation", active: astro.step === 2 && astro.relocation, run: () => sendAstroNav("relocation") });
+            }
+            const openFamily = () => {
+              if (isAstro) sendAstroNav("family");
+              else if (activeSystem === "destiny") goDmStep("family");
+              else goStep("family");
+            };
+            void openFamily; void familyActive;
+
+            if (activeSystem === "birthchart") {
+              items.push({ id: "natal", label: "Natal Wheel", active: astro.step === 2, run: () => sendAstroNav("natal") });
+            } else if (activeSystem === "astrocartography") {
+              items.push({ id: "globe", label: "3D Globe", active: astro.step === 1 && astro.view === "globe", run: () => sendAstroNav("globe") });
+              items.push({ id: "map", label: "Flat Map", active: astro.step === 1 && astro.view === "map", run: () => sendAstroNav("map") });
+            } else if (activeSystem === "destiny") {
+              items.push({ id: "matrix", label: "Matrix Map", active: dmSubTab === "matrix", run: () => goDmStep("matrix") });
+              items.push({ id: "chapter", label: "Life Chapter", active: dmSubTab === "chapter", run: () => goDmStep("chapter") });
+            } else {
+              items.push({ id: "bodygraph", label: "Chart", active: activeTab === "bodygraph" || activeTab === "core" || activeTab === "phs" || activeTab === "astrology", run: () => goStep("bodygraph") });
+              items.push({ id: "sequences", label: "Path & Timing", active: activeTab === "sequences" || activeTab === "transits", run: () => goStep("sequences") });
+            }
+
+            const systemNames: Record<SystemId, string> = {
+              birthchart: "Birth Chart",
+              astrocartography: "Astrocartography",
+              destiny: "Destiny Matrix",
+              humandesign: "Human Design",
+            };
+            const index = ["birthchart", "astrocartography", "destiny", "humandesign"].indexOf(activeSystem);
+            const pointerLeft = isMobile ? ((index % 2) * 50 + 25) : (index * 25 + 12.5);
+
+            return (
+              <nav
+                id="system-submenu"
+                data-testid={"submenu-" + activeSystem}
+                aria-label={systemNames[activeSystem] + " sections"}
+                style={{
+                  position: "relative",
+                  marginTop: 10,
+                  padding: isMobile ? 8 : 10,
+                  borderRadius: 14,
+                  backgroundColor: "#0d1020",
+                  border: "1px solid rgba(245, 185, 66, 0.55)",
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: -6,
+                    left: "calc(" + pointerLeft + "% - 5px)",
+                    width: 10,
+                    height: 10,
+                    backgroundColor: "#0d1020",
+                    borderTop: "1px solid rgba(245, 185, 66, 0.55)",
+                    borderLeft: "1px solid rgba(245, 185, 66, 0.55)",
+                    transform: "rotate(45deg)",
+                  }}
+                />
+                <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(" + items.length + ", minmax(0, 1fr))", gap: 7 }}>
+                  {items.map((item, i) => {
+                    const active = item.id === "profiles" ? peopleDrawerOpen : (!peopleDrawerOpen && item.active);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={activeSystem === "destiny" && item.id !== "profiles" ? "dm-tab-" + item.id : "sub-" + item.id}
+                        aria-pressed={active}
+                        aria-expanded={item.id === "profiles" ? peopleDrawerOpen : undefined}
+                        onClick={() => {
+                          if (item.id !== "profiles") {
+                            setPeopleDrawerOpen(false);
+                            setShowAddForm(false);
+                          }
+                          item.run();
+                          scrollNavigationTop();
+                        }}
+                        style={{
+                          cursor: "pointer",
+                          minHeight: 46,
+                          minWidth: 0,
+                          padding: "9px 6px",
+                          borderRadius: 10,
+                          fontSize: isMobile ? 14 : 14.5,
+                          fontWeight: active ? 700 : 600,
+                          fontFamily: fontStack,
+                          backgroundColor: active ? "rgba(245, 185, 66, 0.20)" : "#11172d",
+                          border: "1px solid " + (active ? "#f5b942" : "rgba(148, 163, 184, 0.25)"),
+                          color: active ? "#ffe4a3" : "#f1f5f9",
+                          gridColumn: isMobile && items.length % 2 === 1 && i === items.length - 1 ? "1 / -1" : undefined,
+                          whiteSpace: "normal",
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </nav>
+            );
+          })()}
+        </div>
+
+        {peopleDrawerOpen && (
+          <div data-testid="profiles-panel" style={{ ...cardStyle, marginBottom: 16, borderColor: C.goldBorder }}>
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 }}>
+              <input
+                type="text"
+                value={peopleSearch}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setPeopleSearch(e.target.value)}
+                placeholder="Search saved charts by name, type, profile, or year..."
+                style={{
+                  flex: "1 1 220px",
+                  padding: "8px 12px",
+                  borderRadius: 9,
+                  backgroundColor: C.bgDeep,
+                  border: `1px solid ${C.borderStrong}`,
+                  color: C.text,
+                  fontSize: 13,
+                }}
+              />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {["All", "Self", "Circle", "Custom"].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRoleFilter(r)}
+                    style={{
+                      cursor: "pointer",
+                      padding: "6px 10px",
+                      borderRadius: 999,
+                      fontSize: 12,
+                      backgroundColor: roleFilter === r ? C.goldSoft : C.bgDeep,
+                      border: `1px solid ${roleFilter === r ? C.goldBorder : C.border}`,
+                      color: roleFilter === r ? C.gold : C.textMuted,
+                    }}
+                  >
+                    {r}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm((v) => !v)}
+                  style={{
+                    cursor: "pointer",
+                    padding: "6px 11px",
+                    borderRadius: 999,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    backgroundColor: C.cyanSoft,
+                    border: `1px solid ${C.cyanBorder}`,
+                    color: C.cyan,
+                  }}
+                >
+                  + Add Person
+                </button>
+              </div>
+            </div>
+
+            {showAddForm && (
+              <div style={{ backgroundColor: C.bgDeep, border: `1px solid ${C.cyanBorder}`, borderRadius: 10, padding: 12, marginBottom: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.5fr 1fr 0.8fr 0.9fr auto", gap: 8, alignItems: "end" }}>
+                <div>
+                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Name</div>
+                  <input
+                    type="text"
+                    value={newName}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewName(e.target.value)}
+                    placeholder="e.g., Alex"
+                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Birth Date</div>
+                  <input
+                    type="date"
+                    value={newDate}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewDate(e.target.value)}
+                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Birth Time</div>
+                  <input
+                    type="time"
+                    value={newTime}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewTime(e.target.value)}
+                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Birth City</div>
+                  <select
+                    value={newCityIdx}
+                    onChange={(e: ChangeEvent<HTMLSelectElement>) => setNewCityIdx(Number(e.target.value))}
+                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
+                  >
+                    {BIRTH_CITY_PRESETS.filter((c) => c.label !== "Custom Lat / Lon").map((c, idx) => (
+                      <option key={c.label} value={idx}>{c.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddCustomPerson}
+                  style={{
+                    cursor: "pointer",
+                    padding: "8px 14px",
+                    borderRadius: 8,
+                    backgroundColor: C.cyan,
+                    border: "none",
+                    color: "#070913",
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-testid="profiles-enter-birth-details"
+              onClick={() => setShowAddForm(true)}
+              style={{ cursor: "pointer", width: "100%", minHeight: 46, marginBottom: 12, padding: "10px 14px", borderRadius: 12, border: "1px solid #f5b942", backgroundColor: C.gold, color: "#070913", fontWeight: 700, fontSize: 14 }}
+            >
+              + Enter Your Birth Details
+            </button>
+            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(220px, 1fr))", gap: 8, maxHeight: 300, overflowY: "auto" }}>
+              {filteredPeople.map((p) => {
+                const isAct = p.id === activePerson.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setActivePersonId(p.id);
+                      setPeopleDrawerOpen(false);
+                      if (p.definedChannels.length > 0) setSelection({ kind: "channel", id: p.definedChannels[0] });
+                    }}
+                    style={{
+                      cursor: "pointer",
+                      textAlign: "left",
+                      padding: "9px 11px",
+                      borderRadius: 10,
+                      backgroundColor: isAct ? C.goldSoft : C.bgDeep,
+                      border: `1px solid ${isAct ? C.goldBorder : C.border}`,
+                      color: C.text,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <strong style={{ fontSize: 13.5 }}>{p.name}</strong>
+                      <span style={{ fontSize: 10.5, color: C.gold, fontFamily: monoStack }}>{p.profile}</span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: C.textMuted, marginTop: 2 }}>
+                      {p.typeHD} · {p.sunSign}
+                    </div>
+                    <div style={{ fontSize: 11, color: C.textDim, marginTop: 2, fontFamily: monoStack }}>
+                      {p.birthDate} · {p.definedChannels.length} ch
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* HEADER + PEOPLE SWITCHER BUTTON */}
         <header
           style={{
@@ -11263,22 +11662,6 @@ export default function App() {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={() => setPeopleDrawerOpen((v) => !v)}
-              style={{
-                cursor: "pointer",
-                padding: "9px 14px",
-                borderRadius: 999,
-                backgroundColor: peopleDrawerOpen ? C.gold : C.goldSoft,
-                border: `1px solid ${C.goldBorder}`,
-                color: peopleDrawerOpen ? "#070913" : C.gold,
-                fontWeight: 600,
-                fontSize: 13,
-              }}
-            >
-              Charts ({allPeople.length}) {peopleDrawerOpen ? "▲" : "▾"}
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -11415,222 +11798,13 @@ export default function App() {
           </div>
         </div>
 
-        {/* COLLAPSIBLE CHARTS SWITCHER DRAWER */}
-        {peopleDrawerOpen && (
-          <div style={{ ...cardStyle, marginBottom: 16, borderColor: C.goldBorder }}>
-            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 }}>
-              <input
-                type="text"
-                value={peopleSearch}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => setPeopleSearch(e.target.value)}
-                placeholder="Search saved charts by name, type, profile, or year..."
-                style={{
-                  flex: "1 1 220px",
-                  padding: "8px 12px",
-                  borderRadius: 9,
-                  backgroundColor: C.bgDeep,
-                  border: `1px solid ${C.borderStrong}`,
-                  color: C.text,
-                  fontSize: 13,
-                }}
-              />
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {["All", "Self", "Family", "Circle", "Custom"].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setRoleFilter(r)}
-                    style={{
-                      cursor: "pointer",
-                      padding: "6px 10px",
-                      borderRadius: 999,
-                      fontSize: 12,
-                      backgroundColor: roleFilter === r ? C.goldSoft : C.bgDeep,
-                      border: `1px solid ${roleFilter === r ? C.goldBorder : C.border}`,
-                      color: roleFilter === r ? C.gold : C.textMuted,
-                    }}
-                  >
-                    {r}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setShowAddForm((v) => !v)}
-                  style={{
-                    cursor: "pointer",
-                    padding: "6px 11px",
-                    borderRadius: 999,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    backgroundColor: C.cyanSoft,
-                    border: `1px solid ${C.cyanBorder}`,
-                    color: C.cyan,
-                  }}
-                >
-                  + Add Person
-                </button>
-              </div>
-            </div>
-
-            {showAddForm && (
-              <div style={{ backgroundColor: C.bgDeep, border: `1px solid ${C.cyanBorder}`, borderRadius: 10, padding: 12, marginBottom: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.5fr 1fr 0.8fr 0.9fr auto", gap: 8, alignItems: "end" }}>
-                <div>
-                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Name</div>
-                  <input
-                    type="text"
-                    value={newName}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewName(e.target.value)}
-                    placeholder="e.g., Alex"
-                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
-                  />
-                </div>
-                <div>
-                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Birth Date</div>
-                  <input
-                    type="date"
-                    value={newDate}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewDate(e.target.value)}
-                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
-                  />
-                </div>
-                <div>
-                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Birth Time</div>
-                  <input
-                    type="time"
-                    value={newTime}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewTime(e.target.value)}
-                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
-                  />
-                </div>
-                <div>
-                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Birth City</div>
-                  <select
-                    value={newCityIdx}
-                    onChange={(e: ChangeEvent<HTMLSelectElement>) => setNewCityIdx(Number(e.target.value))}
-                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
-                  >
-                    {BIRTH_CITY_PRESETS.filter((c) => c.label !== "Custom Lat / Lon").map((c, idx) => (
-                      <option key={c.label} value={idx}>{c.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddCustomPerson}
-                  style={{
-                    cursor: "pointer",
-                    padding: "8px 14px",
-                    borderRadius: 8,
-                    backgroundColor: C.cyan,
-                    border: "none",
-                    color: "#070913",
-                    fontWeight: 700,
-                    fontSize: 13,
-                  }}
-                >
-                  Save
-                </button>
-              </div>
-            )}
-
-            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(220px, 1fr))", gap: 8, maxHeight: 300, overflowY: "auto" }}>
-              {filteredPeople.map((p) => {
-                const isAct = p.id === activePerson.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setActivePersonId(p.id);
-                      setPeopleDrawerOpen(false);
-                      if (p.definedChannels.length > 0) setSelection({ kind: "channel", id: p.definedChannels[0] });
-                    }}
-                    style={{
-                      cursor: "pointer",
-                      textAlign: "left",
-                      padding: "9px 11px",
-                      borderRadius: 10,
-                      backgroundColor: isAct ? C.goldSoft : C.bgDeep,
-                      border: `1px solid ${isAct ? C.goldBorder : C.border}`,
-                      color: C.text,
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <strong style={{ fontSize: 13.5 }}>{p.name}</strong>
-                      <span style={{ fontSize: 10.5, color: C.gold, fontFamily: monoStack }}>{p.profile}</span>
-                    </div>
-                    <div style={{ fontSize: 11.5, color: C.textMuted, marginTop: 2 }}>
-                      {p.typeHD} · {p.sunSign}
-                    </div>
-                    <div style={{ fontSize: 11, color: C.textDim, marginTop: 2, fontFamily: monoStack }}>
-                      {p.birthDate} · {p.definedChannels.length} ch
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* PROMINENT 3-SYSTEM TOP SWITCHER */}
-        <nav
-          aria-label="Map system switcher"
-          data-testid="system-switcher"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-            gap: isMobile ? 6 : 10,
-            padding: isMobile ? 5 : 6,
-            borderRadius: 16,
-            backgroundColor: C.bgDeep,
-            border: `1px solid ${C.goldBorder}`,
-            marginBottom: 16,
-          }}
-        >
-          {([
-            { id: "birthchart" as SystemId, label: "Birth Chart", sub: plain ? "Natal & 3D Globe" : "Natal · ACG · Compare" },
-            { id: "destiny" as SystemId, label: "Destiny Matrix", sub: plain ? "22 Arcana Star" : "22 Arcana · Chapters" },
-            { id: "humandesign" as SystemId, label: "Human Design", sub: plain ? "64 Gates & Graph" : "3D/2D · 64 Gates" },
-          ]).map((sys) => {
-            const on = activeSystem === sys.id;
-            return (
-              <button
-                key={sys.id}
-                type="button"
-                data-testid={"sys-" + sys.id}
-                aria-pressed={on}
-                onClick={() => switchSystem(sys.id)}
-                style={{
-                  cursor: "pointer",
-                  padding: isMobile ? "11px 6px" : "12px 14px",
-                  borderRadius: 12,
-                  border: `1px solid ${on ? C.gold : "transparent"}`,
-                  backgroundColor: on ? C.gold : "transparent",
-                  color: on ? "#070913" : C.text,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 2,
-                  textAlign: "center",
-                  minWidth: 0,
-                  transition: "background-color 140ms ease, color 140ms ease",
-                }}
-              >
-                <span style={{ fontSize: isMobile ? 13 : 15, fontWeight: 800, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
-                  {sys.label}
-                </span>
-                <span style={{ fontSize: isMobile ? 10 : 11.5, fontWeight: 500, color: on ? "rgba(7, 9, 19, 0.78)" : C.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
-                  {sys.sub}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-
         {/* SYSTEM 1: BIRTH CHART + 3D ASTROCARTOGRAPHY */}
-        {activeSystem === "birthchart" && (
+        {(activeSystem === "birthchart" || activeSystem === "astrocartography") && (
           <AstroWorkspace
+            key={activeSystem}
+            section={activeSystem}
+            topCommand={astroCommand}
+            onTopState={reportAstroNav}
             syncedPersonId={hdIdToAstroId(activePersonId)}
             syncedPlain={plain}
             externalPeople={customAstroPeople}
@@ -11644,37 +11818,7 @@ export default function App() {
         {/* SYSTEM 2: DESTINY MATRIX (22 ARCANA) */}
         {activeSystem === "destiny" && (
           <div data-testid="destiny-workspace">
-            <nav aria-label="Destiny Matrix sections" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 8, marginBottom: 16 }}>
-              {([
-                { id: "matrix" as DmSubTab, label: "1. Matrix Map" },
-                { id: "chapter" as DmSubTab, label: "2. Life Chapter" },
-                { id: "compare" as DmSubTab, label: "3. Compare" },
-                { id: "family" as DmSubTab, label: `4. Family (${allPeople.length})` },
-              ]).map((st) => {
-                const active = dmSubTab === st.id;
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    data-testid={"dm-tab-" + st.id}
-                    onClick={() => goDmStep(st.id)}
-                    style={{
-                      cursor: "pointer",
-                      padding: isMobile ? "10px 8px" : "11px 12px",
-                      borderRadius: 12,
-                      fontSize: isMobile ? 12.5 : 14,
-                      fontWeight: active ? 700 : 550,
-                      backgroundColor: active ? C.gold : C.bgCard,
-                      border: `1px solid ${active ? C.gold : C.border}`,
-                      color: active ? "#070913" : C.textMuted,
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {st.label}
-                  </button>
-                );
-              })}
-            </nav>
+
 
             {dmSubTab === "matrix" && (
               <div style={cardStyle}>
@@ -11852,7 +11996,7 @@ export default function App() {
               ) : dmSubTab === "chapter" ? (
                 <button type="button" onClick={() => goDmStep("compare")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Next: 3. Compare →</button>
               ) : dmSubTab === "compare" ? (
-                <button type="button" onClick={() => goDmStep("family")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Next: 4. Family ({allPeople.length}) →</button>
+                <button type="button" onClick={() => goDmStep("matrix")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Back to Matrix Map ↑</button>
               ) : (
                 <button type="button" onClick={() => goDmStep("matrix")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Back to 1. Matrix Map ↑</button>
               )}
@@ -11864,36 +12008,7 @@ export default function App() {
         {activeSystem === "humandesign" && (
         <div data-testid="humandesign-workspace">
         {/* 4-STEP GUIDED NAVIGATION */}
-        <nav aria-label="Guided steps" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 8, marginBottom: 16 }}>
-          {([
-            { id: "bodygraph" as TabId, label: "1. Chart" },
-            { id: "sequences" as TabId, label: "2. Path & Timing" },
-            { id: "compare" as TabId, label: "3. Compare" },
-            { id: "family" as TabId, label: `4. Family (${allPeople.length})` },
-          ]).map((step) => {
-            const active = activeTab === step.id || (step.id === "bodygraph" && (activeTab === "core" || activeTab === "phs" || activeTab === "astrology")) || (step.id === "sequences" && activeTab === "transits");
-            return (
-              <button
-                key={step.id}
-                type="button"
-                onClick={() => goStep(step.id)}
-                style={{
-                  cursor: "pointer",
-                  padding: isMobile ? "10px 8px" : "11px 12px",
-                  borderRadius: 12,
-                  fontSize: isMobile ? 12.5 : 14,
-                  fontWeight: active ? 700 : 550,
-                  backgroundColor: active ? C.gold : C.bgCard,
-                  border: `1px solid ${active ? C.gold : C.border}`,
-                  color: active ? "#070913" : C.textMuted,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {step.label}
-              </button>
-            );
-          })}
-        </nav>
+        
 
         {/* STEP 1A: 30-SECOND SNAPSHOT */}
         {activeTab === "bodygraph" && (
@@ -13941,7 +14056,7 @@ export default function App() {
           ) : activeTab === "sequences" || activeTab === "transits" ? (
             <button type="button" onClick={() => goStep("compare")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Next: 3. Compare →</button>
           ) : activeTab === "compare" ? (
-            <button type="button" onClick={() => goStep("family")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Next: 4. Family ({allPeople.length}) →</button>
+            <button type="button" onClick={() => goStep("bodygraph")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Back to Chart ↑</button>
           ) : (
             <button type="button" onClick={() => goStep("bodygraph")} style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 999, backgroundColor: C.gold, border: `1px solid ${C.gold}`, color: "#070913", fontWeight: 700, fontSize: 13 }}>Back to 1. Chart ↑</button>
           )}
