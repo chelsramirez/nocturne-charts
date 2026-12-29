@@ -988,7 +988,7 @@ function norm360(d: number): number {
 
 function fmtZodiacDeg(lon: number): string {
   const x = norm360(lon);
-  const s = SIGN_NAMES[Math.floor(x / 30)];
+  let signIdx = Math.floor(x / 30) % 12;
   const d = x % 30;
   let dd = Math.floor(d);
   let mm = Math.round((d - dd) * 60);
@@ -996,7 +996,11 @@ function fmtZodiacDeg(lon: number): string {
     mm = 0;
     dd += 1;
   }
-  return `${s} ${dd}°${String(mm).padStart(2, "0")}'`;
+  if (dd >= 30) {
+    dd = 0;
+    signIdx = (signIdx + 1) % 12;
+  }
+  return `${SIGN_NAMES[signIdx]} ${dd}°${String(mm).padStart(2, "0")}'`;
 }
 
 function calcJulianDay(year: number, month: number, day: number, utcHour: number): number {
@@ -1055,6 +1059,57 @@ function eclToEqDeg(lonDeg: number, latDeg: number, epsDeg: number): [number, nu
   return [ra, dec];
 }
 
+function calcPlacidusCusps(ramcDeg: number, epsDeg: number, latDeg: number, ascDeg: number, mcDeg: number): number[] {
+  if (Math.abs(latDeg) >= 66.0) {
+    return Array.from({ length: 12 }, (_, i) => norm360(ascDeg + i * 30));
+  }
+  const eps = degToRad(epsDeg);
+  const lat = degToRad(latDeg);
+  const ramc = degToRad(ramcDeg);
+  const raToEcl = (raRad: number) =>
+    norm360((Math.atan2(Math.sin(raRad), Math.cos(raRad) * Math.cos(eps)) * 180) / Math.PI);
+  const solveCusp = (f: number, nocturnal: boolean): number => {
+    if (!nocturnal) {
+      let ra = ramc + (f * Math.PI) / 2;
+      for (let i = 0; i < 30; i++) {
+        const dec = Math.atan(Math.tan(eps) * Math.sin(ra));
+        const x = Math.max(-0.999999, Math.min(0.999999, Math.tan(lat) * Math.tan(dec)));
+        const dsa = Math.PI / 2 + Math.asin(x);
+        ra = ramc + f * dsa;
+      }
+      return raToEcl(ra);
+    } else {
+      const raIc = ramc + Math.PI;
+      let ra = raIc - (f * Math.PI) / 2;
+      for (let i = 0; i < 30; i++) {
+        const dec = Math.atan(Math.tan(eps) * Math.sin(ra));
+        const x = Math.max(-0.999999, Math.min(0.999999, Math.tan(lat) * Math.tan(dec)));
+        const nsa = Math.PI / 2 - Math.asin(x);
+        ra = raIc - f * nsa;
+      }
+      return raToEcl(ra);
+    }
+  };
+  const h11 = solveCusp(1 / 3, false);
+  const h12 = solveCusp(2 / 3, false);
+  const h2 = solveCusp(2 / 3, true);
+  const h3 = solveCusp(1 / 3, true);
+  return [
+    norm360(ascDeg),
+    h2,
+    h3,
+    norm360(mcDeg + 180),
+    norm360(h11 + 180),
+    norm360(h12 + 180),
+    norm360(ascDeg + 180),
+    norm360(h2 + 180),
+    norm360(h3 + 180),
+    norm360(mcDeg),
+    h11,
+    h12,
+  ];
+}
+
 function calcAnglesForPlace(gastDeg: number, epsDeg: number, ayanDeg: number, latDeg: number, lonDeg: number): AnglesSet {
   const lst = norm360(gastDeg + lonDeg);
   const lstR = degToRad(lst);
@@ -1064,10 +1119,11 @@ function calcAnglesForPlace(gastDeg: number, epsDeg: number, ayanDeg: number, la
   const asc = norm360(
     (Math.atan2(Math.cos(lstR), -(Math.sin(lstR) * Math.cos(epsR) + Math.tan(latR) * Math.sin(epsR))) * 180) / Math.PI
   );
-  const tropCusps = Array.from({ length: 12 }, (_, i) => norm360(asc + i * 30));
+  const tropCusps = calcPlacidusCusps(lst, epsDeg, latDeg, asc, mc);
   const sidAsc = norm360(asc - ayanDeg);
   const sidMc = norm360(mc - ayanDeg);
-  const sidCusps = tropCusps.map((c) => norm360(c - ayanDeg));
+  const sidAscSignStart = Math.floor(sidAsc / 30) * 30;
+  const sidCusps = Array.from({ length: 12 }, (_, i) => norm360(sidAscSignStart + i * 30));
   return {
     tropAsc: asc,
     tropAscStr: fmtZodiacDeg(asc),
@@ -1147,9 +1203,9 @@ function createPersonFromBirthData(
   const relocAngles = calcAnglesForPlace(gast, eps, ayan, 40.7128, -74.006);
   const ex = helioXYZ("Earth", T);
 
-  const rawBodies: { id: string; name: string; glyph: string; color: string; lon: number; lat: number }[] = [];
+  const rawBodies: { id: string; name: string; glyph: string; color: string; lon: number; lat: number; retro: boolean }[] = [];
   const sunLon = norm360((Math.atan2(-ex[1], -ex[0]) * 180) / Math.PI + precess);
-  rawBodies.push({ id: "Sun", name: "Sun", glyph: "☉", color: "#F5B73B", lon: sunLon, lat: 0 });
+  rawBodies.push({ id: "Sun", name: "Sun", glyph: "☉", color: "#F5B73B", lon: sunLon, lat: 0, retro: false });
 
   const Lp = norm360(218.3164477 + 481267.88123421 * T);
   const D = degToRad(norm360(297.8501921 + 445267.1114034 * T));
@@ -1166,7 +1222,7 @@ function createPersonFromBirthData(
       0.1143 * Math.sin(2 * F)
   );
   const mLat = 5.1282 * Math.sin(F) + 0.2806 * Math.sin(Mp + F) + 0.2777 * Math.sin(Mp - F) + 0.1732 * Math.sin(2 * D - F);
-  rawBodies.push({ id: "Moon", name: "Moon", glyph: "☽", color: "#DCE6FF", lon: mLon, lat: mLat });
+  rawBodies.push({ id: "Moon", name: "Moon", glyph: "☽", color: "#DCE6FF", lon: mLon, lat: mLat, retro: false });
 
   const planetDefs: [string, string, string][] = [
     ["Mercury", "☿", "#5CE1E6"],
@@ -1178,6 +1234,10 @@ function createPersonFromBirthData(
     ["Neptune", "♆", "#A78BFA"],
     ["Pluto", "♇", "#C084FC"],
   ];
+  const Tplus = (jd + 0.05 - 2451545.0) / 36525.0;
+  const Tminus = (jd - 0.05 - 2451545.0) / 36525.0;
+  const exPlus = helioXYZ("Earth", Tplus);
+  const exMinus = helioXYZ("Earth", Tminus);
   for (const [pname, glyph, color] of planetDefs) {
     const p = helioXYZ(pname, T);
     const dx = p[0] - ex[0];
@@ -1185,10 +1245,15 @@ function createPersonFromBirthData(
     const dz = p[2] - ex[2];
     const pLon = norm360((Math.atan2(dy, dx) * 180) / Math.PI + precess);
     const pLat = (Math.atan2(dz, Math.hypot(dx, dy)) * 180) / Math.PI;
-    rawBodies.push({ id: pname, name: pname, glyph, color, lon: pLon, lat: pLat });
+    const pp = helioXYZ(pname, Tplus);
+    const pm = helioXYZ(pname, Tminus);
+    const lonPlus = norm360((Math.atan2(pp[1] - exPlus[1], pp[0] - exPlus[0]) * 180) / Math.PI + 1.396971 * Tplus);
+    const lonMinus = norm360((Math.atan2(pm[1] - exMinus[1], pm[0] - exMinus[0]) * 180) / Math.PI + 1.396971 * Tminus);
+    const isRetro = norm180(lonPlus - lonMinus) < 0;
+    rawBodies.push({ id: pname, name: pname, glyph, color, lon: pLon, lat: pLat, retro: isRetro });
   }
   const nnLon = norm360(125.04452 - 1934.136261 * T);
-  rawBodies.push({ id: "Nodes", name: "North Node", glyph: "☊", color: "#FBBF24", lon: nnLon, lat: 0 });
+  rawBodies.push({ id: "Nodes", name: "North Node", glyph: "☊", color: "#FBBF24", lon: nnLon, lat: 0, retro: true });
 
   const planets: PlanetData[] = rawBodies.map((b) => {
     const [ra, dec] = eclToEqDeg(b.lon, b.lat, eps);
@@ -1212,7 +1277,7 @@ function createPersonFromBirthData(
       sidStr: fmtZodiacDeg(sidLon),
       sidHouse: sh,
       sidHouseReloc: shN,
-      retro: false,
+      retro: b.retro,
       ra,
       dec,
       mcLon,
@@ -1220,8 +1285,8 @@ function createPersonFromBirthData(
       relocMi: { MC: 0, IC: 0, ASC: 0, DSC: 0 },
       natalCityMi: { MC: 0, IC: 0, ASC: 0, DSC: 0 },
       theme: PLANET_LIFE[b.id]?.career ?? "Personal planetary signature.",
-      tropMeaning: `Tropical ${fmtZodiacDeg(b.lon)} in House ${th} natally (House ${thN} relocated to New York).`,
-      vedicMeaning: `Vedic (Lahiri) ${fmtZodiacDeg(sidLon)} in House ${sh} natally (House ${shN} relocated to New York).`,
+      tropMeaning: `Tropical (Placidus) ${fmtZodiacDeg(b.lon)} in House ${th} natally (House ${thN} relocated to New York).`,
+      vedicMeaning: `Vedic (Lahiri · Whole Sign) ${fmtZodiacDeg(sidLon)} in House ${sh} natally (House ${shN} relocated to New York).`,
     };
     const lts: LineType[] = ["MC", "IC", "ASC", "DSC"];
     for (const lt of lts) {
@@ -2173,6 +2238,59 @@ interface SynastryHit {
   orb: number;
 }
 
+function synastryBodiesFor(p: PersonProfile): PlanetData[] {
+  const bodies: PlanetData[] = [...p.planets];
+  const nn = p.planets.find((x) => x.id === "Nodes");
+  if (nn && !bodies.some((x) => x.id === "SouthNode")) {
+    const sTrop = norm360(nn.tropLon + 180);
+    const sSid = norm360(nn.sidLon + 180);
+    bodies.push({
+      ...nn,
+      id: "SouthNode",
+      name: "South Node",
+      glyph: "☋",
+      tropLon: Math.round(sTrop * 10000) / 10000,
+      tropStr: fmtZodiacDeg(sTrop),
+      tropHouse: ((nn.tropHouse + 5) % 12) + 1,
+      tropHouseReloc: ((nn.tropHouseReloc + 5) % 12) + 1,
+      sidLon: Math.round(sSid * 10000) / 10000,
+      sidStr: fmtZodiacDeg(sSid),
+      sidHouse: ((nn.sidHouse + 5) % 12) + 1,
+      sidHouseReloc: ((nn.sidHouseReloc + 5) % 12) + 1,
+      theme: "Past patterns, innate comfort zone, and release.",
+    });
+  }
+  const makeAngleBody = (id: string, name: string, glyph: string, tropLon: number, sidLon: number, house: number): PlanetData => ({
+    id,
+    name,
+    glyph,
+    color: "#F5B942",
+    tropLon: Math.round(tropLon * 10000) / 10000,
+    tropStr: fmtZodiacDeg(tropLon),
+    tropHouse: house,
+    tropHouseReloc: house,
+    sidLon: Math.round(sidLon * 10000) / 10000,
+    sidStr: fmtZodiacDeg(sidLon),
+    sidHouse: house,
+    sidHouseReloc: house,
+    retro: false,
+    ra: 0,
+    dec: 0,
+    mcLon: 0,
+    icLon: 0,
+    relocMi: { MC: 0, IC: 0, ASC: 0, DSC: 0 },
+    natalCityMi: { MC: 0, IC: 0, ASC: 0, DSC: 0 },
+    theme: id === "ASC" ? "Identity, presence, and first impression." : "Calling, visibility, and public path.",
+    tropMeaning: `Tropical ${fmtZodiacDeg(tropLon)}`,
+    vedicMeaning: `Vedic (Lahiri) ${fmtZodiacDeg(sidLon)}`,
+  });
+  if (p.natalAngles) {
+    bodies.push(makeAngleBody("ASC", "Ascendant", "AC", p.natalAngles.tropAsc, p.natalAngles.sidAsc, 1));
+    bodies.push(makeAngleBody("MC", "Midheaven", "MC", p.natalAngles.tropMc, p.natalAngles.sidMc, 10));
+  }
+  return bodies;
+}
+
 function computeSynastry(a: PersonProfile, b: PersonProfile, system: "tropical" | "vedic"): SynastryHit[] {
   const defs: [AspectItem["type"], number, number][] = [
     ["Conjunction", 0, 7],
@@ -2182,8 +2300,8 @@ function computeSynastry(a: PersonProfile, b: PersonProfile, system: "tropical" 
     ["Opposition", 180, 7],
   ];
   const out: SynastryHit[] = [];
-  const pa = a.planets.slice(0, 10);
-  const pb = b.planets.slice(0, 10);
+  const pa = synastryBodiesFor(a);
+  const pb = synastryBodiesFor(b);
   for (const x of pa) {
     for (const y of pb) {
       const lx = system === "vedic" ? x.sidLon : x.tropLon;
@@ -3699,7 +3817,7 @@ function AstroWorkspace({
           drawZodiacRing(signR, innerSignR, activePerson.ayanamsaDeg, "#34D399", "");
         }
 
-        // Placidus House Cusps
+        // House Cusps: Tropical Placidus, Vedic Whole Sign (Rashi)
         const cusps = zodiac === "vedic" ? activePerson.natalAngles.sidCusps : activePerson.natalAngles.tropCusps;
         for (let i = 0; i < 12; i++) {
           const a = lonToAngle(cusps[i]);
@@ -6464,7 +6582,12 @@ function AstroWorkspace({
                 <input
                   type="date"
                   value={newDate}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setNewDate(e.target.value)}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    const v = e.target.value;
+                    setNewDate(v);
+                    const preset = BIRTH_CITY_PRESETS[newCityIdx];
+                    if (preset?.tzName) setNewTz(String(getHistoricalUtcOffset(preset.tzName, v, newTime || "12:00", preset.tz)));
+                  }}
                   style={{ padding: "8px 8px", borderRadius: 8, background: "#0F1736", color: "#FFFFFF", border: "1px solid rgba(145,175,245,0.3)", fontSize: 12.5 }}
                 />
               </div>
@@ -6508,7 +6631,7 @@ function AstroWorkspace({
                   if (preset) {
                     setNewLat(String(preset.lat));
                     setNewLon(String(preset.lon));
-                    setNewTz(String(preset.tz));
+                    setNewTz(String(getHistoricalUtcOffset(preset.tzName, newDate, newTime || "12:00", preset.tz)));
                   }
                 }}
                 style={{ padding: "8px 10px", borderRadius: 8, background: "#0F1736", color: "#FFFFFF", border: "1px solid rgba(145,175,245,0.3)", fontSize: 12.5 }}
@@ -9249,15 +9372,19 @@ const NG_PLANET_LOOK: Record<string, { base: string; light: string; dark: string
 };
 
 function ngSignIndex(lon: number): number {
-  return Math.floor(norm360(lon) / 30) % 12;
-}
-
-function ngDegInSign(lon: number): string {
-  const d = norm360(lon) % 30;
+  const x = norm360(lon);
+  let signIdx = Math.floor(x / 30) % 12;
+  const d = x % 30;
   let deg = Math.floor(d);
   let min = Math.round((d - deg) * 60);
   if (min === 60) { min = 0; deg += 1; }
-  return deg + "°" + String(min).padStart(2, "0") + "'";
+  if (deg >= 30) { signIdx = (signIdx + 1) % 12; }
+  return signIdx;
+}
+
+function ngDegInSign(lon: number): string {
+  const parts = fmtZodiacDeg(lon).split(" ");
+  return parts[parts.length - 1] || "0°00'";
 }
 
 function ngOrdinal(n: number): string {
@@ -9372,7 +9499,7 @@ function ngPositionsAtJd(jd: number): NgTransitPos {
   const Mp = degToRad(norm360(134.9633964 + 477198.8675055 * T));
   const F = degToRad(norm360(93.272095 + 483202.0175233 * T));
   out.Moon = norm360(Lp + 6.2888 * Math.sin(Mp) + 1.274 * Math.sin(2 * D - Mp) + 0.6583 * Math.sin(2 * D) + 0.2136 * Math.sin(2 * Mp) - 0.1851 * Math.sin(M) - 0.1143 * Math.sin(2 * F));
-  for (const pname of ["Mercury", "Venus", "Mars", "Jupiter", "Saturn"]) {
+  for (const pname of ["Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"]) {
     const p = helioXYZ(pname, T);
     const dx = p[0] - ex[0];
     const dy = p[1] - ex[1];
@@ -9385,15 +9512,23 @@ type NgDayKind = "supportive" | "mixed" | "challenging";
 interface NgDayHit { text: string; value: number; transit: string; natal: string; aspect: string }
 interface NgDayScore { day: number; score: number; kind: NgDayKind; hits: NgDayHit[]; moonSign: string }
 
-const NG_TRANSIT_WEIGHT: Record<string, number> = { Moon: 1.1, Sun: 1.0, Mercury: 0.8, Venus: 0.9, Mars: 0.9, Jupiter: 0.45, Saturn: 0.45 };
-const NG_NATAL_WEIGHT: Record<string, number> = { Sun: 1.2, Moon: 1.2, Mercury: 0.8, Venus: 1.0, Mars: 0.9, Jupiter: 0.9, Saturn: 0.9, Nodes: 0.6 };
+const NG_TRANSIT_WEIGHT: Record<string, number> = {
+  Moon: 1.1, Sun: 1.0, Mercury: 0.75, Venus: 0.9, Mars: 0.9, Jupiter: 0.45, Saturn: 0.45, Uranus: 0.3, Neptune: 0.25, Pluto: 0.25,
+};
+const NG_NATAL_WEIGHT: Record<string, number> = {
+  Sun: 1.2, Moon: 1.2, Mercury: 0.8, Venus: 1.0, Mars: 0.9, Jupiter: 0.85, Saturn: 0.85, Nodes: 0.6, ASC: 0.95, MC: 0.85,
+};
 const NG_TRANSIT_VERB: Record<string, string> = {
-  Sun: "lights up", Moon: "touches", Mercury: "stirs", Venus: "softens", Mars: "energizes", Jupiter: "expands", Saturn: "tests",
+  Sun: "lights up", Moon: "touches", Mercury: "stirs", Venus: "softens", Mars: "energizes", Jupiter: "expands", Saturn: "tests", Uranus: "awakens", Neptune: "dissolves", Pluto: "deepens",
 };
 const NG_NATAL_THEME: Record<string, string> = {
   Sun: "confidence and vitality", Moon: "feelings and comfort", Mercury: "thinking and conversations", Venus: "love, money, and ease",
   Mars: "drive and action", Jupiter: "growth and opportunity", Saturn: "responsibilities and structure", Nodes: "life direction",
+  ASC: "personal presence and energy", MC: "career and public path",
 };
+const NG_TARA_NAMES = ["", "Janma (Birth)", "Sampat (Wealth)", "Vipat (Friction)", "Kshema (Ease)", "Pratyak (Obstacle)", "Sadhaka (Achievement)", "Naidhana (Caution)", "Mitra (Friend)", "Parama Mitra (Great Friend)"];
+const NG_TARA_TONE: Record<number, number> = { 1: 0, 2: 0.75, 3: -0.75, 4: 0.75, 5: -0.65, 6: 0.7, 7: -0.85, 8: 0.7, 9: 0.8 };
+const NG_CHANDRA_TONE: Record<number, number> = { 1: 0.5, 2: 0, 3: 0.5, 4: -0.45, 5: 0.15, 6: 0.5, 7: 0.55, 8: -0.75, 9: 0.15, 10: 0.55, 11: 0.65, 12: -0.6 };
 
 function ngAspectBetween(a: number, b: number): { name: string; diff: number; orb: number } | null {
   let d = Math.abs(a - b) % 360;
@@ -9406,18 +9541,36 @@ function ngAspectBetween(a: number, b: number): { name: string; diff: number; or
   return null;
 }
 
-function ngScoreDay(person: PersonProfile, year: number, month: number, day: number): NgDayScore {
-  // Snapshot at 12:00 local standard time for the birth place offset is unknown here; use 18:00 UTC (midday in the Americas).
-  const jd = calcJulianDay(year, month, day, 18);
+function getViewerTzOffsetHours(): number {
+  if (typeof Date !== "undefined") {
+    try {
+      const off = -new Date().getTimezoneOffset() / 60;
+      if (Number.isFinite(off)) return Math.round(off * 4) / 4;
+    } catch {
+      // ignore
+    }
+  }
+  return -6;
+}
+
+function ngScoreDay(person: PersonProfile, year: number, month: number, day: number, localTzHours?: number): NgDayScore {
+  const tz = typeof localTzHours === "number" && Number.isFinite(localTzHours) ? localTzHours : getViewerTzOffsetHours();
+  const jd = calcJulianDay(year, month, day, 12 - tz);
   const tr = ngPositionsAtJd(jd);
-  const natalIds = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Nodes"];
+  const natalTargets: { id: string; label: string; lon: number }[] = [];
+  for (const nId of ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Nodes"]) {
+    const np = person.planets.find((p) => p.id === nId);
+    if (np) natalTargets.push({ id: nId, label: nId === "Nodes" ? "North Node" : nId, lon: np.tropLon });
+  }
+  if (person.natalAngles) {
+    natalTargets.push({ id: "ASC", label: "Ascendant", lon: person.natalAngles.tropAsc });
+    natalTargets.push({ id: "MC", label: "Midheaven", lon: person.natalAngles.tropMc });
+  }
   const hits: NgDayHit[] = [];
   let score = 0;
   for (const tId of Object.keys(NG_TRANSIT_WEIGHT)) {
-    for (const nId of natalIds) {
-      const np = person.planets.find((p) => p.id === nId);
-      if (!np) continue;
-      const asp = ngAspectBetween(tr[tId], np.tropLon);
+    for (const nt of natalTargets) {
+      const asp = ngAspectBetween(tr[tId], nt.lon);
       if (!asp) continue;
       const strength = 1 - asp.diff / (asp.orb + 1);
       let tone = 0;
@@ -9426,19 +9579,36 @@ function ngScoreDay(person: PersonProfile, year: number, month: number, day: num
       else if (asp.name === "square") tone = -2;
       else if (asp.name === "opposition") tone = -1.6;
       else {
-        tone = tId === "Saturn" ? -1.2 : tId === "Mars" ? -0.6 : nId === "Saturn" ? -0.6 : 1.5;
+        tone = tId === "Saturn" || tId === "Pluto" ? -1.2 : tId === "Mars" || tId === "Uranus" ? -0.6 : nt.id === "Saturn" ? -0.6 : 1.5;
       }
-      const value = tone * (NG_TRANSIT_WEIGHT[tId] || 1) * (NG_NATAL_WEIGHT[nId] || 1) * strength;
+      const value = tone * (NG_TRANSIT_WEIGHT[tId] || 1) * (NG_NATAL_WEIGHT[nt.id] || 1) * strength;
       score += value;
       const rel = asp.name === "conjunction" ? "meets" : asp.name === "opposition" ? "stands opposite" : asp.name === "square" ? "squares" : asp.name === "trine" ? "trines" : "sextiles";
-      let text = "";
-      if (value >= 0) {
-        text = "Transiting " + tId + " " + rel + " your natal " + (nId === "Nodes" ? "North Node" : nId) + ", which supports " + (NG_NATAL_THEME[nId] || "this area") + ".";
-      } else {
-        text = "Transiting " + tId + " " + rel + " your natal " + (nId === "Nodes" ? "North Node" : nId) + ", which can make " + (NG_NATAL_THEME[nId] || "this area") + " feel like more effort.";
-      }
-      hits.push({ text, value, transit: tId, natal: nId, aspect: asp.name });
+      const text = value >= 0
+        ? "Transiting " + tId + " " + rel + " your natal " + nt.label + ", supporting " + (NG_NATAL_THEME[nt.id] || "this area") + "."
+        : "Transiting " + tId + " " + rel + " your natal " + nt.label + ", making " + (NG_NATAL_THEME[nt.id] || "this area") + " feel like more effort.";
+      hits.push({ text, value, transit: tId, natal: nt.label, aspect: asp.name });
     }
+  }
+  // Vedic Moon cross-check (Lahiri Tara Bala + Chandra Bala)
+  const natalMoon = person.planets.find((p) => p.id === "Moon");
+  if (natalMoon) {
+    const ayan = 23.8531 + 0.0139697 * (year + (month - 1) / 12 - 2000);
+    const trMoonSid = norm360(tr.Moon - ayan);
+    const trNak = Math.floor(trMoonSid / (360 / 27));
+    const nNak = Math.floor(norm360(natalMoon.sidLon) / (360 / 27));
+    const taraIdx = (((trNak - nNak + 27) % 27) % 9) + 1;
+    const trSign = Math.floor(trMoonSid / 30);
+    const nSign = Math.floor(norm360(natalMoon.sidLon) / 30);
+    const chandraIdx = ((trSign - nSign + 12) % 12) + 1;
+    const vedicVal = (NG_TARA_TONE[taraIdx] || 0) + (NG_CHANDRA_TONE[chandraIdx] || 0);
+    score += vedicVal;
+    const vText = vedicVal > 0.35
+      ? `Vedic Moon cross-check: ${NG_TARA_NAMES[taraIdx]} Tara & Chandra House ${chandraIdx} support smooth flow.`
+      : vedicVal < -0.35
+      ? `Vedic Moon cross-check: ${NG_TARA_NAMES[taraIdx]} Tara & Chandra House ${chandraIdx} advise patience.`
+      : `Vedic Moon cross-check: ${NG_TARA_NAMES[taraIdx]} Tara & Chandra House ${chandraIdx} (steady/neutral).`;
+    hits.push({ text: vText, value: vedicVal, transit: "Vedic Moon", natal: "Natal Moon", aspect: "tara/chandra" });
   }
   hits.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   const kind: NgDayKind = score >= 1.5 ? "supportive" : score <= -1.5 ? "challenging" : "mixed";
@@ -9457,21 +9627,13 @@ function NebulaGoodDays({ person, onBack }: { person: PersonProfile; onBack: () 
   const [ym, setYm] = useState<{ y: number; m: number }>({ y: 2027, m: 0 });
   const daysInMonth = new Date(Date.UTC(ym.y, ym.m + 1, 0)).getUTCDate();
   const firstDow = new Date(Date.UTC(ym.y, ym.m, 1)).getUTCDay();
+  const viewerTz = useMemo(() => getViewerTzOffsetHours(), []);
+  const viewerTzLabel = viewerTz >= 0 ? `UTC+${viewerTz}` : `UTC${viewerTz}`;
   const days = useMemo(() => {
     const out: NgDayScore[] = [];
-    for (let d = 1; d <= daysInMonth; d++) out.push(ngScoreDay(person, ym.y, ym.m + 1, d));
-    // Slow outer-planet aspects can color a whole month. Rank days inside the month so
-    // the calendar still separates easier and harder days, while keeping the same rule every month.
-    const sorted = out.map((d) => d.score).sort((a, b) => a - b);
-    const lo = sorted[Math.floor((sorted.length - 1) * 0.3)];
-    const hi = sorted[Math.ceil((sorted.length - 1) * 0.7)];
-    return out.map((d) => {
-      let kind: NgDayKind = "mixed";
-      if (d.score >= hi && d.score > lo) kind = "supportive";
-      else if (d.score <= lo && d.score < hi) kind = "challenging";
-      return { ...d, kind };
-    });
-  }, [person, ym, daysInMonth]);
+    for (let d = 1; d <= daysInMonth; d++) out.push(ngScoreDay(person, ym.y, ym.m + 1, d, viewerTz));
+    return out;
+  }, [person, ym, daysInMonth, viewerTz]);
   const [selected, setSelected] = useState<number>(1);
   useEffect(() => { setSelected(1); }, [ym, person.id]);
   const sel = days[Math.min(selected, days.length) - 1] || days[0];
@@ -9491,7 +9653,7 @@ function NebulaGoodDays({ person, onBack }: { person: PersonProfile; onBack: () 
         <span className="ng-muted">For {person.name}</span>
       </div>
       <h2 data-ng-heading="1">Good Days Calendar</h2>
-      <p className="ng-muted" style={{ margin: "0 0 12px" }}>Each day is scored from the real positions of the transiting planets compared with {person.name}'s birth chart. Within each month, the easier days are marked Supportive, the harder days Challenging, and the days in between Mixed.</p>
+      <p className="ng-muted" style={{ margin: "0 0 12px" }}>Each day is scored at 12:00 local time ({viewerTzLabel}) using absolute thresholds (≥ +1.5 Supportive, ≤ −1.5 Challenging, between Mixed) across Tropical transits (Sun through Pluto to natal planets, Ascendant, and Midheaven) plus a Vedic Moon cross-check (Tara Bala & Chandra Bala). Months that are genuinely supportive stay supportive without artificially forcing challenging days.</p>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
         <button type="button" className="ng-btn" aria-label="Previous month" onClick={() => move(-1)}>‹</button>
         <div data-ng-heading="1" style={{ fontFamily: "Fraunces, Georgia, serif", fontSize: 22, color: "#fff6ea" }}>{NG_MONTHS[ym.m]} {ym.y}</div>
