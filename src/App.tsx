@@ -12,6 +12,7 @@ import {
   useCallback,
   type PointerEvent,
 } from "./grok-canvas";
+import * as Astronomy from "astronomy-engine";
 
 // ============================================================================
 // NOCTURNE INTERACTIVE — BIRTH CHART · DESTINY MATRIX · HUMAN DESIGN
@@ -901,20 +902,68 @@ interface PersonProfile {
   parans: [string, LineType, string, LineType, number, number][];
 }
 
-const BIRTH_CITY_PRESETS: { label: string; lat: number; lon: number; tz: number }[] = [
-  { label: "New York, NY", lat: 40.7128, lon: -74.006, tz: -4 },
-  { label: "Austin, TX", lat: 30.2672, lon: -97.7431, tz: -5 },
-  { label: "Seattle, WA", lat: 47.6062, lon: -122.3321, tz: -7 },
-  { label: "Los Angeles, CA", lat: 34.0522, lon: -118.2437, tz: -7 },
-  { label: "Miami, FL", lat: 25.7617, lon: -80.1918, tz: -4 },
-  { label: "Chicago, IL", lat: 41.8781, lon: -87.6298, tz: -5 },
-  { label: "Atlanta, GA", lat: 33.749, lon: -84.388, tz: -4 },
-  { label: "Nashville, TN", lat: 36.1627, lon: -86.7816, tz: -5 },
-  { label: "Dallas, TX", lat: 32.7767, lon: -96.797, tz: -5 },
-  { label: "Denver, CO", lat: 39.7392, lon: -104.9903, tz: -6 },
-  { label: "London, UK", lat: 51.5074, lon: -0.1278, tz: 0 },
+const BIRTH_CITY_PRESETS: { label: string; lat: number; lon: number; tz: number; tzName?: string }[] = [
+  { label: "New York, NY", lat: 40.7128, lon: -74.006, tz: -5, tzName: "America/New_York" },
+  { label: "Austin, TX", lat: 30.2672, lon: -97.7431, tz: -6, tzName: "America/Chicago" },
+  { label: "Seattle, WA", lat: 47.6062, lon: -122.3321, tz: -8, tzName: "America/Los_Angeles" },
+  { label: "Los Angeles, CA", lat: 34.0522, lon: -118.2437, tz: -8, tzName: "America/Los_Angeles" },
+  { label: "Miami, FL", lat: 25.7617, lon: -80.1918, tz: -5, tzName: "America/New_York" },
+  { label: "Chicago, IL", lat: 41.8781, lon: -87.6298, tz: -6, tzName: "America/Chicago" },
+  { label: "Atlanta, GA", lat: 33.749, lon: -84.388, tz: -5, tzName: "America/New_York" },
+  { label: "Nashville, TN", lat: 36.1627, lon: -86.7816, tz: -6, tzName: "America/Chicago" },
+  { label: "Dallas, TX", lat: 32.7767, lon: -96.797, tz: -6, tzName: "America/Chicago" },
+  { label: "Denver, CO", lat: 39.7392, lon: -104.9903, tz: -7, tzName: "America/Denver" },
+  { label: "London, UK", lat: 51.5074, lon: -0.1278, tz: 0, tzName: "Europe/London" },
   { label: "Custom Lat / Lon", lat: 40.7128, lon: -74.006, tz: -5 },
 ];
+
+function getHistoricalUtcOffset(tzName: string | undefined, dateStr: string, timeStr: string, fallbackTz: number): number {
+  if (!tzName || typeof Intl === "undefined" || !Intl.DateTimeFormat) return fallbackTz;
+  try {
+    const [yStr, mStr, dStr] = (dateStr || "1995-01-01").split("-");
+    const [hStr, minStr] = (timeStr || "12:00").split(":");
+    const y = parseInt(yStr, 10);
+    const mo = parseInt(mStr, 10);
+    const d = parseInt(dStr, 10);
+    const parsedH = parseInt(hStr, 10);
+    const hh = Number.isNaN(parsedH) ? 12 : parsedH;
+    const mm = parseInt(minStr, 10) || 0;
+    if (Number.isNaN(y) || Number.isNaN(mo) || Number.isNaN(d)) return fallbackTz;
+    const fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: tzName,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+    const localTargetMs = Date.UTC(y, mo - 1, d, hh, mm, 0);
+    let utcGuessMs = localTargetMs - fallbackTz * 3600000;
+    for (let iter = 0; iter < 3; iter++) {
+      const parts = fmt.formatToParts(new Date(utcGuessMs));
+      const getP = (t: string) => parseInt(parts.find((p) => p.type === t)?.value || "0", 10);
+      let zh = getP("hour");
+      if (zh === 24) zh = 0;
+      const zonedAsUtcMs = Date.UTC(getP("year"), getP("month") - 1, getP("day"), zh, getP("minute"), getP("second"));
+      const offsetMs = zonedAsUtcMs - utcGuessMs;
+      const nextUtcMs = localTargetMs - offsetMs;
+      if (Math.abs(nextUtcMs - utcGuessMs) < 1000) {
+        return Math.round((offsetMs / 3600000) * 4) / 4;
+      }
+      utcGuessMs = nextUtcMs;
+    }
+    const parts = fmt.formatToParts(new Date(utcGuessMs));
+    const getP = (t: string) => parseInt(parts.find((p) => p.type === t)?.value || "0", 10);
+    let zh = getP("hour");
+    if (zh === 24) zh = 0;
+    const zonedAsUtcMs = Date.UTC(getP("year"), getP("month") - 1, getP("day"), zh, getP("minute"), getP("second"));
+    return Math.round(((zonedAsUtcMs - utcGuessMs) / 3600000) * 4) / 4;
+  } catch {
+    return fallbackTz;
+  }
+}
 // ============================================================================
 // PURE-JS ASTRONOMICAL EPHEMERIS (Meeus / JPL Standish 1800-2050)
 // Computes accurate Tropical + Vedic (Lahiri) positions & in-mundo ACG lines
@@ -1199,8 +1248,8 @@ function createPersonFromBirthData(
 }
 // Public demo profiles (100% fictional sample charts computed client-side)
 const SAMPLE_DEMO_SEEDS = [
-  { id: "sample-a", name: "Sample Chart A", date: "1994-03-21", time: "09:30", tz: -5, place: "Austin, TX", lat: 30.2672, lon: -97.7431, role: "Self" as FamilyRole },
-  { id: "sample-b", name: "Sample Chart B", date: "1989-10-14", time: "16:15", tz: -7, place: "Seattle, WA", lat: 47.6062, lon: -122.3321, role: "Partner" as FamilyRole },
+  { id: "sample-a", name: "Sample Chart A", date: "1994-03-21", time: "09:30", tz: getHistoricalUtcOffset("America/Chicago", "1994-03-21", "09:30", -6), tzName: "America/Chicago", place: "Austin, TX", lat: 30.2672, lon: -97.7431, role: "Self" as FamilyRole },
+  { id: "sample-b", name: "Sample Chart B", date: "1989-10-14", time: "16:15", tz: getHistoricalUtcOffset("America/Los_Angeles", "1989-10-14", "16:15", -7), tzName: "America/Los_Angeles", place: "Seattle, WA", lat: 47.6062, lon: -122.3321, role: "Partner" as FamilyRole },
 ];
 
 const INITIAL_PEOPLE: PersonProfile[] = SAMPLE_DEMO_SEEDS.map((row) => {
@@ -7089,6 +7138,8 @@ interface PersonHD {
   allGates: number[];
   planets: [string, string, string][]; // [planet, design, personality]
   isCustom?: boolean;
+  tzOffset?: number;
+  engineVersion?: number;
 }
 
 interface CenterMeta {
@@ -7604,67 +7655,97 @@ const RAVE_ORDER = [
   28,44,1,43,14,34,9,5,26,11,10,58,38,54,61,60
 ];
 
-// Lightweight JS ephemeris for "+ Add Custom Person" (approximate solar/planetary longitudes for localStorage custom entries)
-function computeCustomPersonHD(name: string, birthDate: string, birthTime: string, role: string): PersonHD {
-  const parts = birthDate.split("-").map(Number);
-  const tParts = (birthTime || "12:00").split(":").map(Number);
-  const y = parts[0] || 1995;
-  const m = parts[1] || 1;
-  const d = parts[2] || 1;
-  const hr = (tParts[0] || 12) + (tParts[1] || 0) / 60;
-  const dt = new Date(Date.UTC(y, m - 1, d, Math.floor(hr), Math.round((hr % 1) * 60)));
-  const jd = dt.getTime() / 86400000 + 2440587.5;
-  const T = (jd - 2451545.0) / 36525;
+// High-precision geocentric ephemeris (astronomy-engine, MIT) for Human Design calculations
+function hdGeoEclLonOfDate(body: string, date: Date): number {
+  const time = Astronomy.MakeTime(date);
+  if (body === "Sun") return norm360(Astronomy.SunPosition(time).elon);
+  if (body === "Moon") return norm360(Astronomy.EclipticGeoMoon(time).lon);
+  const vecJ2000 = Astronomy.GeoVector(body as Astronomy.Body, time, true);
+  const rot = Astronomy.Rotation_EQJ_ECT(time);
+  const vecEct = Astronomy.RotateVector(rot, vecJ2000);
+  return norm360((Math.atan2(vecEct.y, vecEct.x) * 180) / Math.PI);
+}
 
-  const sunAt = (j: number) => {
-    const n = j - 2451545.0;
-    const L = (280.46 + 0.9856474 * n) % 360;
-    const g = ((357.528 + 0.9856003 * n) % 360) * (Math.PI / 180);
-    return (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g) + 360) % 360;
-  };
-  const moonAt = (j: number) => {
-    const n = j - 2451545.0;
-    const L = (218.316 + 13.176396 * n) % 360;
-    const M = ((134.963 + 13.064993 * n) % 360) * (Math.PI / 180);
-    return (L + 6.289 * Math.sin(M) + 360) % 360;
-  };
-  const nodeAt = (j: number) => {
-    const n = j - 2451545.0;
-    return (125.0445 - 0.05295377 * n + 36000) % 360;
-  };
-  const planetApprox = (j: number, L0: number, rate: number) => ((L0 + rate * (j - 2451545.0)) % 360 + 360) % 360;
+function hdTrueNodeOsculating(date: Date): number {
+  const dtDays = 1 / 1440;
+  const t1 = Astronomy.MakeTime(new Date(date.getTime() - dtDays * 86400000));
+  const t2 = Astronomy.MakeTime(new Date(date.getTime() + dtDays * 86400000));
+  const r1 = Astronomy.RotateVector(Astronomy.Rotation_EQJ_ECT(t1), Astronomy.GeoMoon(t1));
+  const r2 = Astronomy.RotateVector(Astronomy.Rotation_EQJ_ECT(t2), Astronomy.GeoMoon(t2));
+  const rx = (r1.x + r2.x) * 0.5;
+  const ry = (r1.y + r2.y) * 0.5;
+  const rz = (r1.z + r2.z) * 0.5;
+  const vx = (r2.x - r1.x) / (2 * dtDays);
+  const vy = (r2.y - r1.y) / (2 * dtDays);
+  const vz = (r2.z - r1.z) / (2 * dtDays);
+  const hx = ry * vz - rz * vy;
+  const hy = rz * vx - rx * vz;
+  return norm360((Math.atan2(hx, -hy) * 180) / Math.PI);
+}
+
+function hdSolveDesignDate(birthDt: Date): Date {
+  const sunB = hdGeoEclLonOfDate("Sun", birthDt);
+  const target = norm360(sunB - 88.0);
+  let ms = birthDt.getTime() - 88.5 * 86400000;
+  for (let i = 0; i < 15; i++) {
+    const s = hdGeoEclLonOfDate("Sun", new Date(ms));
+    const diff = norm180(s - target);
+    if (Math.abs(diff) < 1e-7) break;
+    ms -= (diff / 0.9856474) * 86400000;
+  }
+  return new Date(ms);
+}
+
+function computeCustomPersonHD(
+  name: string,
+  birthDate: string,
+  birthTime: string,
+  role: string,
+  tzOffset = 0,
+  birthPlace = "Custom entry"
+): PersonHD {
+  const parts = (birthDate || "1995-01-01").split("-").map((x) => parseInt(x, 10));
+  const tParts = (birthTime || "12:00").split(":").map((x) => parseInt(x, 10));
+  const y = Number.isNaN(parts[0]) ? 1995 : parts[0];
+  const m = Number.isNaN(parts[1]) ? 1 : parts[1];
+  const d = Number.isNaN(parts[2]) ? 1 : parts[2];
+  const parsedH = tParts[0];
+  const parsedMin = tParts[1];
+  const hr = (Number.isNaN(parsedH) ? 12 : parsedH) + (Number.isNaN(parsedMin) ? 0 : parsedMin) / 60;
+  const safeTz = Number.isFinite(tzOffset) ? tzOffset : 0;
+  const birthDt = new Date(Date.UTC(y, m - 1, d, 0, 0, 0) + (hr - safeTz) * 3600000);
+  const designDt = hdSolveDesignDate(birthDt);
 
   const lonToGL = (lon: number): [number, number, string] => {
-    const x = ((lon - 302.0) % 360 + 360) % 360;
+    const x = norm360(lon - 302.0);
     const gi = Math.floor(x / 5.625);
     const li = Math.floor((x - gi * 5.625) / 0.9375) + 1;
     const g = RAVE_ORDER[gi % 64];
     return [g, li, `${g}.${li}`];
   };
 
-  const jdDesign = jd - 88.5;
-  const sideLons = (j: number): Record<string, number> => {
-    const s = sunAt(j);
-    const nn = nodeAt(j);
+  const sideLons = (dtObj: Date): Record<string, number> => {
+    const s = hdGeoEclLonOfDate("Sun", dtObj);
+    const nn = hdTrueNodeOsculating(dtObj);
     return {
       Sun: s,
-      Earth: (s + 180) % 360,
-      Moon: moonAt(j),
+      Earth: norm360(s + 180),
+      Moon: hdGeoEclLonOfDate("Moon", dtObj),
       "North Node": nn,
-      "South Node": (nn + 180) % 360,
-      Mercury: planetApprox(j, 252.25, 4.09233445),
-      Venus: planetApprox(j, 181.98, 1.60213034),
-      Mars: planetApprox(j, 355.43, 0.52403295),
-      Jupiter: planetApprox(j, 34.35, 0.08309121),
-      Saturn: planetApprox(j, 50.08, 0.03345965),
-      Uranus: planetApprox(j, 314.05, 0.01173129),
-      Neptune: planetApprox(j, 304.35, 0.00598103),
-      Pluto: planetApprox(j, 238.96, 0.00397557),
+      "South Node": norm360(nn + 180),
+      Mercury: hdGeoEclLonOfDate("Mercury", dtObj),
+      Venus: hdGeoEclLonOfDate("Venus", dtObj),
+      Mars: hdGeoEclLonOfDate("Mars", dtObj),
+      Jupiter: hdGeoEclLonOfDate("Jupiter", dtObj),
+      Saturn: hdGeoEclLonOfDate("Saturn", dtObj),
+      Uranus: hdGeoEclLonOfDate("Uranus", dtObj),
+      Neptune: hdGeoEclLonOfDate("Neptune", dtObj),
+      Pluto: hdGeoEclLonOfDate("Pluto", dtObj),
     };
   };
 
-  const pL = sideLons(jd);
-  const dL = sideLons(jdDesign);
+  const pL = sideLons(birthDt);
+  const dL = sideLons(designDt);
   const coreGatesSet = new Set<number>();
   const planets: [string, string, string][] = [];
   const pNames = ["Sun","Earth","Moon","North Node","South Node","Mercury","Venus","Mars","Jupiter","Saturn","Uranus","Neptune","Pluto"];
@@ -7739,9 +7820,9 @@ function computeCustomPersonHD(name: string, birthDate: string, birthTime: strin
     role: role || "Custom",
     birthDate,
     birthTime: birthTime || "12:00",
-    birthPlace: "Custom entry (approx. ephemeris)",
-    sunSign: signs[Math.floor(pL.Sun / 30) % 12],
-    moonSign: signs[Math.floor(pL.Moon / 30) % 12],
+    birthPlace: birthPlace || "Custom entry",
+    sunSign: signs[Math.floor(norm360(pL.Sun) / 30) % 12],
+    moonSign: signs[Math.floor(norm360(pL.Moon) / 30) % 12],
     typeHD,
     type64,
     strategy,
@@ -7755,13 +7836,17 @@ function computeCustomPersonHD(name: string, birthDate: string, birthTime: strin
     allGates: coreGates,
     planets,
     isCustom: true,
+    tzOffset: safeTz,
+    engineVersion: 2,
   };
 }
 
-const PEOPLE_25: PersonHD[] = [
-  { ...computeCustomPersonHD("Sample Chart A", "1994-03-21", "09:30", "Self"), id: "sample-a", isMe: false },
-  { ...computeCustomPersonHD("Sample Chart B", "1989-10-14", "16:15", "Partner"), id: "sample-b", isMe: false },
-];
+const PEOPLE_25: PersonHD[] = SAMPLE_DEMO_SEEDS.map((seed) => ({
+  ...computeCustomPersonHD(seed.name, seed.date, seed.time, seed.role, seed.tz, seed.place),
+  id: seed.id,
+  isMe: false,
+  isCustom: false,
+}));
 
 const C = {
   bg: "#070913",
@@ -9786,15 +9871,44 @@ export default function App() {
       if (typeof window !== "undefined" && window.localStorage) {
         const savedMode = window.localStorage.getItem("nocturne_charts_mode_v1");
         if (savedMode === "plain" || savedMode === "pro") setViewMode(savedMode);
+        const rawAstro = window.localStorage.getItem("nocturne_charts_astro_custom_v1");
+        let loadedAstro: PersonProfile[] = [];
+        if (rawAstro) {
+          const parsedA = JSON.parse(rawAstro);
+          if (Array.isArray(parsedA)) {
+            loadedAstro = parsedA;
+            setCustomAstroPeople(parsedA);
+          }
+        }
         const raw = window.localStorage.getItem("nocturne_charts_hd_v1");
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) setCustomPeople(parsed);
-        }
-        const rawAstro = window.localStorage.getItem("nocturne_charts_astro_custom_v1");
-        if (rawAstro) {
-          const parsedA = JSON.parse(rawAstro);
-          if (Array.isArray(parsedA)) setCustomAstroPeople(parsedA);
+          if (Array.isArray(parsed)) {
+            let needsSave = false;
+            const migrated = parsed.map((p: PersonHD) => {
+              if (p && p.engineVersion === 2 && typeof p.tzOffset === "number") return p;
+              needsSave = true;
+              const matchAstro = loadedAstro.find((a) => a.id === p.id);
+              let resolvedTz = typeof p.tzOffset === "number" ? p.tzOffset : 0;
+              let resolvedPlace = p.birthPlace && !p.birthPlace.includes("approx.") ? p.birthPlace : "Custom entry";
+              if (matchAstro?.birthLabel) {
+                const mTz = matchAstro.birthLabel.match(/UTC([+-]?\d+(?:\.\d+)?)/);
+                if (mTz) resolvedTz = parseFloat(mTz[1]);
+                const partsLbl = matchAstro.birthLabel.split("·");
+                if (partsLbl.length >= 3) resolvedPlace = partsLbl[partsLbl.length - 1].trim();
+              }
+              const preset = BIRTH_CITY_PRESETS.find((c) => c.label === resolvedPlace);
+              if (preset?.tzName) {
+                resolvedTz = getHistoricalUtcOffset(preset.tzName, p.birthDate, p.birthTime || "12:00", preset.tz);
+              }
+              const recomputed = computeCustomPersonHD(p.name, p.birthDate, p.birthTime || "12:00", p.role || "Custom", resolvedTz, resolvedPlace);
+              return { ...recomputed, id: p.id, isCustom: true };
+            });
+            setCustomPeople(migrated);
+            if (needsSave) {
+              window.localStorage.setItem("nocturne_charts_hd_v1", JSON.stringify(migrated));
+            }
+          }
         }
       }
     } catch {
@@ -9987,12 +10101,13 @@ export default function App() {
   const handleAddCustomPerson = () => {
     if (!newName.trim() || !newDate) return;
     const sharedId = "visitor-" + Date.now();
-    const created = { ...computeCustomPersonHD(newName.trim(), newDate, newTime || "12:00", newRole), id: sharedId };
     const city = BIRTH_CITY_PRESETS[newCityIdx] || BIRTH_CITY_PRESETS[0];
+    const resolvedTz = getHistoricalUtcOffset(city.tzName, newDate, newTime || "12:00", city.tz);
+    const created = { ...computeCustomPersonHD(newName.trim(), newDate, newTime || "12:00", newRole, resolvedTz, city.label), id: sharedId };
     const astroRole: FamilyRole =
       newRole === "Partner" ? "Partner" : newRole === "Friend" ? "Friend" : newRole === "Family" ? "Other" : "Self";
     const createdAstro: PersonProfile = {
-      ...createPersonFromBirthData(newName.trim(), newDate, newTime || "12:00", city.tz, city.label, city.lat, city.lon, astroRole),
+      ...createPersonFromBirthData(newName.trim(), newDate, newTime || "12:00", resolvedTz, city.label, city.lat, city.lon, astroRole),
       id: sharedId,
     };
     const next = [...customPeople, created];
