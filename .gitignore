@@ -1,3 +1,5 @@
 node_modules/
 *.png
 verify_public.py
+
+!apple-touch-icon.png
