@@ -1,0 +1,16 @@
+{
+  "name": "Nocturne Charts — Interactive Astrology & Human Design",
+  "short_name": "Nocturne Charts",
+  "description": "Interactive Birth Chart, 3D Astrocartography, Destiny Matrix, and 3D Human Design BodyGraph. 100% client-side.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#100b23",
+  "theme_color": "#100b23",
+  "icons": [
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

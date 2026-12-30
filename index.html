@@ -2,16 +2,45 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Nocturne Charts — Birth Chart · Astrocartography · Destiny Matrix · Human Design</title>
     <meta name="description" content="Interactive Birth Chart, 3D Astrocartography, Destiny Matrix, and 3D Human Design BodyGraph by Nocturne Interactive. 100% client-side — saved only on your device." />
+    <meta name="author" content="Chelsea Ramirez" />
+    <meta name="theme-color" content="#100b23" />
+    <link rel="canonical" href="https://chelsramirez.github.io/nocturne-charts/" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23070913'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23F5B942' stroke-width='2.5'/><circle cx='16' cy='16' r='3' fill='%23F5B942'/></svg>" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta property="og:site_name" content="Nocturne Interactive" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Nocturne Charts — Interactive Astrology, Astrocartography & Human Design" />
+    <meta property="og:description" content="Interactive Birth Chart (Tropical & Vedic), 3D Astrocartography globe, Destiny Matrix, and 3D Human Design BodyGraph. 100% client-side." />
+    <meta property="og:url" content="https://chelsramirez.github.io/nocturne-charts/" />
+    <meta property="og:image" content="https://chelsramirez.github.io/nocturne-charts/og-card.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Nocturne Charts interactive 3D astrology and Human Design app preview" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Nocturne Charts — Interactive Astrology & Human Design" />
+    <meta name="twitter:description" content="Birth Chart, 3D Astrocartography, Destiny Matrix & 3D Human Design BodyGraph. 100% client-side." />
+    <meta name="twitter:image" content="https://chelsramirez.github.io/nocturne-charts/og-card.jpg" />
+    <link rel="preload" href="./assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./assets/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./nebula-glass.css" />
     <style>
-      html, body { margin: 0; padding: 0; background: #070913; color: #f4f6fb; overflow-x: hidden; }
+      html, body { margin: 0; padding: 0; background: #100b23; color: #fbf7ff; overflow-x: hidden; font-family: "Manrope", system-ui, -apple-system, sans-serif; }
+      .nc-shell { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; background: #100b23; }
+      .nc-shell h1 { font-family: "Fraunces", Georgia, serif; font-size: 28px; margin: 0 0 8px; font-weight: 600; color: #fbf7ff; }
+      .nc-shell p { margin: 0; color: #cfc3e2; font-size: 14px; }
     </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script src="./bundle.js"></script>
+    <div id="root">
+      <main class="nc-shell">
+        <h1>Nocturne Charts</h1>
+        <p>Loading Birth Chart, 3D Astrocartography, Destiny Matrix &amp; Human Design…</p>
+      </main>
+    </div>
+    <script src="./bundle.js" defer></script>
   </body>
 </html>

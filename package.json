@@ -1,0 +1,16 @@
+{
+  "name": "nocturne-charts",
+  "version": "1.0.0",
+  "description": "Interactive Birth Chart, 3D Astrocartography, Destiny Matrix & 3D Human Design web app by Nocturne Interactive",
+  "author": "Chelsea Ramirez",
+  "license": "MIT",
+  "homepage": "https://chelsramirez.github.io/nocturne-charts/",
+  "scripts": {
+    "build": "rolldown src/main.tsx --file bundle.js --format iife --minify"
+  },
+  "dependencies": {
+    "astronomy-engine": "^2.1.19",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
