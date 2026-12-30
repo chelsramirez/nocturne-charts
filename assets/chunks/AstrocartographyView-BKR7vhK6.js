@@ -1,0 +1,1 @@
+import{n,t}from"./AstroWorkspace-BdrR0SX3.js";n().catch(()=>{});var e=t;export{e as default};

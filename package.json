@@ -6,7 +6,7 @@
   "license": "MIT",
   "homepage": "https://chelsramirez.github.io/nocturne-charts/",
   "scripts": {
-    "build": "rolldown src/main.tsx --file bundle.js --format iife --minify"
+    "build": "node build.mjs"
   },
   "dependencies": {
     "astronomy-engine": "^2.1.19",

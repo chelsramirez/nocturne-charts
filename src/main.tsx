@@ -1,4 +1,13 @@
 import { createRoot } from "react-dom/client";
-import App from "./App";
+import App, { preloadBirthChart } from "./App";
+
 const el = document.getElementById("root");
-if (el) createRoot(el).render(<App />);
+if (el) {
+  // Keep the static initial layout visible until the default view is ready.
+  preloadBirthChart()
+    .catch(() => {})
+    .then(() => {
+      createRoot(el).render(<App />);
+      el.removeAttribute("aria-busy");
+    });
+}

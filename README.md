@@ -20,6 +20,16 @@ Interactive **Birth Chart**, **3D Astrocartography**, **Destiny Matrix**, and **
 - Custom 3D HTML5 `<canvas>` globe & BodyGraph rendering
 - Self-hosted WOFF2 fonts (`Manrope` & `Fraunces`) and compressed WebP backdrop
 
+## Build
+
+```sh
+npm ci
+npm install --no-save rolldown@1.6.0
+npm run build
+```
+
+Chart views and map geometry are split into separate modules and loaded when needed. The initial HTML contains a static copy of the default sample view so the layout remains stable while the app starts.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
