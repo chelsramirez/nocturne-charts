@@ -1,5 +1,6 @@
 import { useGrokTheme, useState, useEffect, useMemo, useRef, useCallback, type PointerEvent, type CSSProperties, type ChangeEvent, type ReactNode } from "./grok-canvas";
-import { type LineType, type PlanetData, GAST_DEG, degToRad, norm180, type PersonProfile, distanceToLineMi, calcAnglesForPlace, houseFromCusps, PLANET_LIFE, type FamilyRole, INITIAL_PEOPLE, norm360, SIGN_NAMES, fmtZodiacDeg, type TopAstroCommand, type TopAstroState, type AstroViewMode, type FlowStep, BIRTH_CITY_PRESETS, createPersonFromBirthData, getHistoricalUtcOffset } from "./core";
+import { BirthCityField, presetPlace, type BirthPlace } from "./BirthCityField";
+import { type LineType, type PlanetData, GAST_DEG, degToRad, norm180, type PersonProfile, distanceToLineMi, calcAnglesForPlace, houseFromCusps, PLANET_LIFE, type FamilyRole, INITIAL_PEOPLE, norm360, SIGN_NAMES, fmtZodiacDeg, type TopAstroCommand, type TopAstroState, type AstroViewMode, type FlowStep, createPersonFromBirthData, getHistoricalUtcOffset } from "./core";
 import { type AspectItem, computeAspectsForPlanets, SOUTH_NODE_WHEEL } from "./shared/AstronomyZoom";
 import { GEO_LAND, GEO_BORDERS, GEO_STATE_LINES, loadMapGeometry } from "./mapGeometry";
 import { Suspense, lazy } from "react";
@@ -630,6 +631,8 @@ function lensSharedCopy(lens: RelLens, aName: string, bName: string, base: strin
   }
   return `General lens for ${pair}: a neutral two-person read of how this place lands for each of you and where your lines overlap. ${base}`;
 }
+
+const TZ_OFFSET_OPTIONS = ["-4", "-5", "-6", "-7", "-8", "-10", "0", "1"];
 
 const PEOPLE_STORAGE_KEY = "nocturne_charts_astro_v1";
 
@@ -1865,6 +1868,9 @@ function AstroWorkspace({
   const [newTime, setNewTime] = useState<string>("12:00");
   const [newTz, setNewTz] = useState<string>("-5");
   const [newCityIdx, setNewCityIdx] = useState<number>(0);
+  const [newPlace, setNewPlace] = useState<BirthPlace | null>(() => presetPlace(0));
+  const newPlaceRef = useRef<BirthPlace | null>(newPlace);
+  newPlaceRef.current = newPlace;
   const [newLat, setNewLat] = useState<string>("40.71");
   const [newLon, setNewLon] = useState<string>("-74.01");
   const [addErr, setAddErr] = useState<string>("");
@@ -3457,10 +3463,13 @@ function AstroWorkspace({
       return;
     }
     const tzNum = parseFloat(newTz);
-    const preset = BIRTH_CITY_PRESETS[newCityIdx] ?? BIRTH_CITY_PRESETS[0];
-    const isCustom = newCityIdx === BIRTH_CITY_PRESETS.length - 1;
-    const latNum = isCustom ? parseFloat(newLat) : preset.lat;
-    const lonNum = isCustom ? parseFloat(newLon) : preset.lon;
+    const place = newPlace;
+    if (!place) {
+      setAddErr("Pick your birthplace from the list, or enter latitude and longitude.");
+      return;
+    }
+    const latNum = place.lat;
+    const lonNum = place.lon;
     if (Number.isNaN(latNum) || Number.isNaN(lonNum) || latNum < -85 || latNum > 85 || lonNum < -180 || lonNum > 180) {
       setAddErr("Enter valid latitude (−85 to 85) and longitude (−180 to 180).");
       return;
@@ -3470,7 +3479,7 @@ function AstroWorkspace({
       newDate,
       newTime || "12:00",
       Number.isNaN(tzNum) ? -5 : tzNum,
-      isCustom ? `${latNum.toFixed(2)}°, ${lonNum.toFixed(2)}°` : preset.label,
+      place.label,
       latNum,
       lonNum,
       newRole
@@ -3484,7 +3493,7 @@ function AstroWorkspace({
     setAddPersonOpen(false);
     setNewName("");
     setAddErr("");
-  }, [newName, newRole, newDate, newTime, newTz, newCityIdx, newLat, newLon, view]);
+  }, [newName, newRole, newDate, newTime, newTz, newPlace, view]);
 
   const panelGlass: CSSProperties = {
     background: "rgba(9, 14, 34, 0.84)",
@@ -5845,8 +5854,8 @@ function AstroWorkspace({
                   onChange={(e: ChangeEvent<HTMLInputElement>) => {
                     const v = e.target.value;
                     setNewDate(v);
-                    const preset = BIRTH_CITY_PRESETS[newCityIdx];
-                    if (preset?.tzName) setNewTz(String(getHistoricalUtcOffset(preset.tzName, v, newTime || "12:00", preset.tz)));
+                    const place = newPlaceRef.current;
+                    if (place?.tzName) setNewTz(String(getHistoricalUtcOffset(place.tzName, v, newTime || "12:00", place.tz)));
                   }}
                   style={{ padding: "8px 8px", borderRadius: 8, background: "#0F1736", color: "#FFFFFF", border: "1px solid rgba(145,175,245,0.3)", fontSize: 12.5 }}
                 />
@@ -5877,53 +5886,26 @@ function AstroWorkspace({
                 <option value="-10">HST (UTC−10 · Hawaii)</option>
                 <option value="0">UTC / GMT (UTC+0 · London)</option>
                 <option value="1">CET / BST (UTC+1 · Europe)</option>
+                {!TZ_OFFSET_OPTIONS.includes(newTz) && Number.isFinite(parseFloat(newTz)) && (
+                  <option value={newTz}>{`UTC${parseFloat(newTz) >= 0 ? "+" : "−"}${Math.abs(parseFloat(newTz))}${newPlace?.tzName ? " · " + newPlace.tzName.replace(/_/g, " ") : ""}`}</option>
+                )}
               </select>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span style={{ fontSize: 11, color: "#9AAAD4" }}>Birthplace</span>
-              <select
-                value={String(newCityIdx)}
-                onChange={(e: ChangeEvent<HTMLSelectElement>) => {
-                  const idx = parseInt(e.target.value, 10) || 0;
-                  setNewCityIdx(idx);
-                  const preset = BIRTH_CITY_PRESETS[idx];
-                  if (preset) {
-                    setNewLat(String(preset.lat));
-                    setNewLon(String(preset.lon));
-                    setNewTz(String(getHistoricalUtcOffset(preset.tzName, newDate, newTime || "12:00", preset.tz)));
-                  }
-                }}
-                style={{ padding: "8px 10px", borderRadius: 8, background: "#0F1736", color: "#FFFFFF", border: "1px solid rgba(145,175,245,0.3)", fontSize: 12.5 }}
-              >
-                {BIRTH_CITY_PRESETS.map((c, idx) => (
-                  <option key={c.label} value={String(idx)}>{c.label}</option>
-                ))}
-              </select>
-            </div>
-
-            {newCityIdx === BIRTH_CITY_PRESETS.length - 1 && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span style={{ fontSize: 11, color: "#9AAAD4" }}>Latitude (+N / −S)</span>
-                  <input
-                    type="text"
-                    value={newLat}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewLat(e.target.value)}
-                    style={{ padding: "7px 8px", borderRadius: 8, background: "#0F1736", color: "#FFFFFF", border: "1px solid rgba(145,175,245,0.3)", fontSize: 12.5 }}
-                  />
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span style={{ fontSize: 11, color: "#9AAAD4" }}>Longitude (+E / −W)</span>
-                  <input
-                    type="text"
-                    value={newLon}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setNewLon(e.target.value)}
-                    style={{ padding: "7px 8px", borderRadius: 8, background: "#0F1736", color: "#FFFFFF", border: "1px solid rgba(145,175,245,0.3)", fontSize: 12.5 }}
-                  />
-                </div>
-              </div>
-            )}
+                        <BirthCityField
+              label="Birthplace"
+              value={newPlace}
+              onChange={(place) => {
+                setNewPlace(place);
+                if (place) {
+                  setNewCityIdx(place.presetIndex ?? -1);
+                  setNewLat(String(place.lat));
+                  setNewLon(String(place.lon));
+                  if (place.tzName) setNewTz(String(getHistoricalUtcOffset(place.tzName, newDate, newTime || "12:00", place.tz)));
+                  setAddErr("");
+                }
+              }}
+            />
 
             {addErr && <div style={{ fontSize: 12, color: "#FCA5A5" }}>{addErr}</div>}
 

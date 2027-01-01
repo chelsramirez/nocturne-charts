@@ -30,6 +30,10 @@ npm run build
 
 Chart views and map geometry are split into separate modules and loaded when needed. The initial HTML contains a static copy of the default sample view so the layout remains stable while the app starts.
 
+## City data
+
+Birth-city search runs entirely on your device. The city list is built from [GeoNames](https://www.geonames.org/) `cities500`, `admin1CodesASCII`, `admin2Codes` and `countryInfo`, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is split by first letter into `assets/cities/` and downloaded only when someone types in the birth city field. Rebuild it with `node scripts/build-city-index.mjs <folder containing the GeoNames files>`.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

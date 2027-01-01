@@ -1,1 +1,0 @@
-import{N as e}from"./main-B7R09Rnb.js";const t=[`Aries`,`Taurus`,`Gemini`,`Cancer`,`Leo`,`Virgo`,`Libra`,`Scorpio`,`Sagittarius`,`Capricorn`,`Aquarius`,`Pisces`];function n(t){let n=e(t),r=Math.floor(n/30)%12,i=n%30,a=Math.floor(i),o=Math.round((i-a)*60);return o===60&&(o=0,a+=1),a>=30&&(r=(r+1)%12),r}export{n,t};

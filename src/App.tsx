@@ -2,13 +2,15 @@ import { preloadable } from "./preloadable";
 import { useGrokTheme, useState, useEffect, useRef, useCallback, useMemo, type MouseEvent, type CSSProperties, type ChangeEvent } from "./grok-canvas";
 import { type PersonHD, type PersonProfile, type SystemId, type DmSubTab, type TabId, type TopAstroState, type TopAstroCommand, type TopAstroAction, type Selection, type Pick3D, type AuraNow, type CompareLens, PEOPLE_25, type ViewMode, BIRTH_CITY_PRESETS, getHistoricalUtcOffset, computeCustomPersonHD, type ChannelMeta, CHANNELS, getChannelCoords, type SelectionKind, C, CENTERS, PLAIN_CENTER_SHORT, type FamilyRole, createPersonFromBirthData, GATES_ENRICHED, GATE_DICT, REL_TIMING_2026_2027, DM_ARCANA, liveTransitGatesNow, gateCenterMap, type AuraVoice, CENTER_FREQ, auraPlay, PLAIN_TYPE, INITIAL_PEOPLE, hdIdToAstroId, astroIdToHdId } from "./core";
 import { Suspense, lazy } from "react";
+import { BirthCityField, presetPlace, type BirthPlace } from "./BirthCityField";
 import { ViewBoundary, ViewLoading } from "./ViewLoading";
 
 export default function App() {
   const grokTheme = useGrokTheme();
   const [customPeople, setCustomPeople] = useState<PersonHD[]>([]);
   const [customAstroPeople, setCustomAstroPeople] = useState<PersonProfile[]>([]);
-  const [newCityIdx, setNewCityIdx] = useState<number>(0);
+  const [newPlace, setNewPlace] = useState<BirthPlace | null>(() => presetPlace(0));
+  const [newPlaceErr, setNewPlaceErr] = useState<string>("");
   const [activePersonId, setActivePersonId] = useState<string>("sample-a");
   const [peopleDrawerOpen, setPeopleDrawerOpen] = useState<boolean>(false);
   const [peopleSearch, setPeopleSearch] = useState<string>("");
@@ -399,7 +401,12 @@ export default function App() {
   const handleAddCustomPerson = () => {
     if (!newName.trim() || !newDate) return;
     const sharedId = "visitor-" + Date.now();
-    const city = BIRTH_CITY_PRESETS[newCityIdx] || BIRTH_CITY_PRESETS[0];
+    const city = newPlace;
+    if (!city) {
+      setNewPlaceErr("Pick your birth city from the list, or enter latitude and longitude.");
+      return;
+    }
+    setNewPlaceErr("");
     const resolvedTz = getHistoricalUtcOffset(city.tzName, newDate, newTime || "12:00", city.tz);
     const created = { ...computeCustomPersonHD(newName.trim(), newDate, newTime || "12:00", newRole, resolvedTz, city.label), id: sharedId };
     const astroRole: FamilyRole =
@@ -423,6 +430,7 @@ export default function App() {
     setActivePersonId(sharedId);
     setSelectedFamilyIds((prev) => [...prev, sharedId]);
     setNewName("");
+    setNewPlace(presetPlace(0));
     setShowAddForm(false);
     setPeopleDrawerOpen(false);
   };
@@ -1241,7 +1249,7 @@ export default function App() {
             </div>
 
             {showAddForm && (
-              <div style={{ backgroundColor: C.bgDeep, border: `1px solid ${C.cyanBorder}`, borderRadius: 10, padding: 12, marginBottom: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.5fr 1fr 0.8fr 0.9fr auto", gap: 8, alignItems: "end" }}>
+              <div style={{ backgroundColor: C.bgDeep, border: `1px solid ${C.cyanBorder}`, borderRadius: 10, padding: 12, marginBottom: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.5fr 1fr 0.8fr 0.9fr auto", gap: 8, alignItems: "start" }}>
                 <div>
                   <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Name</div>
                   <input
@@ -1271,16 +1279,16 @@ export default function App() {
                   />
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>Birth City</div>
-                  <select
-                    value={newCityIdx}
-                    onChange={(e: ChangeEvent<HTMLSelectElement>) => setNewCityIdx(Number(e.target.value))}
-                    style={{ width: "100%", padding: "7px 9px", borderRadius: 7, backgroundColor: C.bgCard, border: `1px solid ${C.borderStrong}`, color: C.text, fontSize: 13, boxSizing: "border-box" }}
-                  >
-                    {BIRTH_CITY_PRESETS.filter((c) => c.label !== "Custom Lat / Lon").map((c, idx) => (
-                      <option key={c.label} value={idx}>{c.label}</option>
-                    ))}
-                  </select>
+                  <BirthCityField
+                  value={newPlace}
+                  onChange={(place) => {
+                    setNewPlace(place);
+                    if (place) setNewPlaceErr("");
+                  }}
+                />
+                {newPlaceErr && (
+                  <div role="alert" style={{ fontSize: 12, color: "#FCA5A5", marginTop: 4 }}>{newPlaceErr}</div>
+                )}
                 </div>
                 <button
                   type="button"
