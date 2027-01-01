@@ -1,0 +1,1 @@
+import{n,t}from"./AstroWorkspace-xF-ySETm.js";n().catch(()=>{});var e=t;export{e as default};

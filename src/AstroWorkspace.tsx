@@ -1571,177 +1571,32 @@ function computeSynastry(a: PersonProfile, b: PersonProfile, system: "tropical" 
   return out.sort((m, n) => m.orb - n.orb);
 }
 
-interface PlanetArchetype {
-  plain: string; // everyday role
-  pro: string; // astrological significations
-  gives: string; // what this planet brings to a contact
-  needs: string; // what it wants from a contact
-  best: string;
-  watch: string;
+type ReadingsModule = typeof import("./readings");
+let readingsModPromise: Promise<ReadingsModule> | null = null;
+function loadReadingsModule(): Promise<ReadingsModule> {
+  if (!readingsModPromise) readingsModPromise = import("./readings");
+  return readingsModPromise;
 }
 
-const ARCHETYPE: Record<string, PlanetArchetype> = {
-  Sun: { plain: "core self and confidence", pro: "vitality, identity, and the will", gives: "warmth, recognition, and a clear sense of purpose", needs: "to feel seen and appreciated", best: "Celebrate each other's wins out loud.", watch: "Competing for the spotlight instead of sharing it." },
-  Moon: { plain: "feelings and comfort", pro: "emotions, instincts, habits, and the need for safety", gives: "emotional attunement, care, and a sense of home", needs: "to feel safe and emotionally understood", best: "Check in about feelings before fixing anything.", watch: "Moods steering the conversation without being named." },
-  Mercury: { plain: "thinking and communication", pro: "the mind, speech, learning, and exchange of ideas", gives: "curiosity, conversation, and quick understanding", needs: "to be heard and to talk things through", best: "Talk it out early, and put plans in writing.", watch: "Talking past each other or overthinking small things." },
-  Venus: { plain: "love, beauty, and values", pro: "affection, attraction, pleasure, money, and values", gives: "affection, sweetness, and an eye for beauty", needs: "harmony, affection, and shared enjoyment", best: "Make time for beauty, kindness, and small pleasures together.", watch: "Keeping the peace by avoiding honest differences." },
-  Mars: { plain: "drive and courage", pro: "energy, desire, assertion, and conflict", gives: "motivation, courage, and momentum", needs: "room to act and a challenge worth taking on", best: "Channel the energy into a shared project or goal.", watch: "Irritation turning into arguments or power struggles." },
-  Jupiter: { plain: "growth and luck", pro: "expansion, faith, generosity, and opportunity", gives: "optimism, encouragement, and bigger horizons", needs: "freedom to grow and a sense of meaning", best: "Dream bigger together and say yes to learning.", watch: "Overpromising or skipping the practical details." },
-  Saturn: { plain: "discipline and life lessons", pro: "structure, responsibility, limits, time, and mastery", gives: "stability, commitment, and staying power", needs: "reliability, respect, and clear expectations", best: "Build steady routines and keep promises.", watch: "Feeling judged, restricted, or carrying all the weight." },
-  Uranus: { plain: "freedom and sudden change", pro: "independence, innovation, disruption, and awakening", gives: "excitement, originality, and a spark of freedom", needs: "space, novelty, and the freedom to be different", best: "Welcome new ideas and give each other breathing room.", watch: "Sudden distance, restlessness, or unpredictability." },
-  Neptune: { plain: "dreams and imagination", pro: "imagination, spirituality, compassion, and illusion", gives: "inspiration, compassion, and a dreamy closeness", needs: "gentleness, imagination, and spiritual connection", best: "Create, imagine, or reflect together, and keep facts clear.", watch: "Idealizing, confusion, or unspoken expectations." },
-  Pluto: { plain: "deep transformation", pro: "power, intensity, depth, endings, and regeneration", gives: "intensity, honesty, and the push to transform", needs: "depth, trust, and emotional truth", best: "Be honest about what really matters and let go of control.", watch: "Control struggles, jealousy, or holding on too tightly." },
-  Nodes: { plain: "life direction", pro: "the lunar nodes, karmic direction, and growth path", gives: "a sense of shared direction and meaning", needs: "to grow toward a shared purpose", best: "Notice where this connection nudges growth.", watch: "Slipping back into old, comfortable patterns." },
-  Chiron: { plain: "healing old wounds", pro: "the core wound and its healing gift", gives: "compassion and the chance to heal", needs: "gentleness around tender spots", best: "Be gentle and name old hurts kindly.", watch: "Touching a sore spot without realizing it." },
-};
-
-function archetypeOf(id: string): PlanetArchetype {
-  return ARCHETYPE[id] ?? { plain: id, pro: id, gives: id + " themes", needs: "understanding", best: "Stay curious about each other.", watch: "Assuming instead of asking." };
+function quickOrbBadge(orb: number, isSynastry: boolean, plain: boolean): { label: string; color: string } {
+  if (orb < 0.5) return { label: plain ? (isSynastry ? "Ultra-exact — core signature" : "Ultra-exact — core signature") : "Ultra-Exact", color: "#F5B73B" };
+  if (orb <= 1.5) return { label: plain ? "Very strong" : "Very Strong", color: "#FBBF24" };
+  if (orb <= 3.0) return { label: plain ? "Clearly felt" : "Clearly Felt", color: "#5CE1E6" };
+  return { label: plain ? "Supporting theme" : "Supporting Theme", color: "#9AAAD4" };
 }
 
-const PAIR_THEME: Record<string, { plain: string; pro: string }> = {
-  "Pluto|Sun": { plain: "one person's core confidence meets the other's deep, transformative intensity — powerful, magnetic, and sometimes a test of who holds influence", pro: "Solar identity meets Plutonian power: intensity, fascination, and struggles or breakthroughs around control and empowerment" },
-  "Mercury|Moon": { plain: "feelings get put into words — one person's emotions and the other's way of thinking and talking connect easily", pro: "Lunar feeling meets Mercurial thought: emotional communication, talking through moods, and mental attunement" },
-  "Moon|Uranus": { plain: "emotional comfort meets the need for freedom and surprise — exciting, but feelings can change quickly", pro: "Moon–Uranus contact: emotional stimulation, sudden mood shifts, and a need for independence within closeness" },
-  "Jupiter|Mars": { plain: "drive meets big-picture optimism — together there's energy to go after big goals", pro: "Mars–Jupiter contact: confident action, enthusiasm, enterprise, and a taste for adventure or risk" },
-  "Sun|Venus": { plain: "warmth meets affection — one person's confidence and the other's love and appreciation light each other up", pro: "Sun–Venus contact: affection, admiration, harmony, and shared pleasure" },
-  "Moon|Moon": { plain: "two emotional worlds side by side — how each person feels, rests, and seeks comfort", pro: "Moon–Moon contact: emotional compatibility, shared habits, and instinctive responses" },
-  "Neptune|Sun": { plain: "confidence meets imagination — inspiring and romantic, with a risk of seeing each other through a dream", pro: "Sun–Neptune contact: inspiration, idealization, compassion, and possible glamour or confusion" },
-  "Mars|Saturn": { plain: "drive meets discipline — steady progress when paced well, frustration when one pushes and the other brakes", pro: "Mars–Saturn contact: controlled energy, endurance, and tension between impulse and restraint" },
-  "Mercury|Saturn": { plain: "thinking meets structure — practical, serious conversations that build solid plans", pro: "Mercury–Saturn contact: careful thinking, realism, planning, and sometimes self-doubt or criticism" },
-  "Jupiter|Mercury": { plain: "ideas meet growth — big, optimistic conversations and shared learning", pro: "Mercury–Jupiter contact: broad thinking, teaching, publishing, and optimistic dialogue" },
-  "Moon|Sun": { plain: "one person's core self meets the other's feelings — a classic bond of recognition and emotional fit", pro: "Sun–Moon contact: a classic synastry bond of identity and emotional needs fitting together" },
-  "Sun|Sun": { plain: "two core selves side by side — how each person's confidence and purpose line up", pro: "Sun–Sun contact: compatibility of identity, vitality, and life purpose" },
-  "Mars|Venus": { plain: "affection meets desire — attraction, chemistry, and the spark of pursuit", pro: "Venus–Mars contact: romantic and sexual attraction, chemistry, and creative spark" },
-  "Saturn|Sun": { plain: "confidence meets responsibility — steadying and committed, but can feel heavy or critical", pro: "Sun–Saturn contact: commitment, duty, and lessons around authority and self-worth" },
-  "Moon|Venus": { plain: "feelings meet affection — tenderness, comfort, and caring for each other", pro: "Moon–Venus contact: tenderness, emotional warmth, and shared comfort" },
-  "Moon|Saturn": { plain: "feelings meet responsibility — loyal and protective, but emotions can feel held back", pro: "Moon–Saturn contact: emotional duty, loyalty, and possible reserve or heaviness" },
-  "Moon|Pluto": { plain: "feelings meet deep intensity — profound emotional bonds that can transform both people", pro: "Moon–Pluto contact: deep emotional intensity, vulnerability, and transformative bonds" },
-  "Moon|Neptune": { plain: "feelings meet dreams — intuitive, compassionate, and deeply sensitive", pro: "Moon–Neptune contact: empathy, psychic sensitivity, and emotional idealization" },
-  "Mars|Mars": { plain: "two drives side by side — how each person's energy, anger, and ambition interact", pro: "Mars–Mars contact: compatibility of drive, tempo, and conflict style" },
-  "Venus|Venus": { plain: "two ways of loving side by side — shared taste, affection, and values", pro: "Venus–Venus contact: shared values, taste, and ways of showing affection" },
-  "Mercury|Mercury": { plain: "two minds side by side — how each person thinks, talks, and learns", pro: "Mercury–Mercury contact: mental rapport and communication style" },
-  "Saturn|Saturn": { plain: "two senses of responsibility side by side — shared lessons, duties, and long-term goals", pro: "Saturn–Saturn contact: shared generational lessons, duties, and structures" },
-  "Mars|Pluto": { plain: "drive meets deep power — intense motivation and strong will on both sides", pro: "Mars–Pluto contact: powerful drive, intensity, and struggles over control" },
-  "Saturn|Venus": { plain: "affection meets commitment — loyal, lasting bonds built over time", pro: "Venus–Saturn contact: loyalty, commitment, and lessons in love and self-worth" },
-  "Pluto|Venus": { plain: "affection meets intensity — magnetic attraction and deep transformation through love", pro: "Venus–Pluto contact: magnetic attraction, deep bonding, and power dynamics in love" },
-  "Neptune|Venus": { plain: "affection meets dreams — romantic, artistic, and tender, with a risk of idealizing", pro: "Venus–Neptune contact: romantic idealism, artistic inspiration, and compassion" },
-  "Uranus|Venus": { plain: "affection meets freedom — exciting, unconventional attraction that needs space", pro: "Venus–Uranus contact: exciting attraction, novelty, and a need for freedom" },
-  "Jupiter|Sun": { plain: "confidence meets growth — encouragement, generosity, and shared optimism", pro: "Sun–Jupiter contact: encouragement, generosity, good fortune, and shared faith" },
-  "Jupiter|Moon": { plain: "feelings meet growth — emotional generosity, comfort, and good humor", pro: "Moon–Jupiter contact: emotional generosity, optimism, and nurturing support" },
-  "Jupiter|Venus": { plain: "affection meets growth — warmth, generosity, and enjoyment together", pro: "Venus–Jupiter contact: generosity, affection, pleasure, and social ease" },
-  "Jupiter|Saturn": { plain: "growth meets discipline — balancing big plans with realistic steps", pro: "Jupiter–Saturn contact: balancing expansion and restraint, vision and structure" },
-  "Sun|Uranus": { plain: "confidence meets freedom — stimulating and original, sometimes unpredictable", pro: "Sun–Uranus contact: stimulation, individuality, and sudden change" },
-  "Pluto|Saturn": { plain: "discipline meets deep power — serious, enduring, and able to rebuild from the ground up", pro: "Saturn–Pluto contact: endurance, power structures, and deep restructuring" },
-  "Neptune|Saturn": { plain: "discipline meets dreams — giving structure to ideals, or feeling dreams get limited", pro: "Saturn–Neptune contact: grounding ideals, or disillusionment and doubt" },
-  "Saturn|Uranus": { plain: "stability meets change — tension between keeping things steady and breaking new ground", pro: "Saturn–Uranus contact: tension between tradition and innovation" },
-  "Neptune|Pluto": { plain: "dreams meet deep transformation — subtle, spiritual, and generational in tone", pro: "Neptune–Pluto contact: subtle spiritual or generational undercurrents" },
-  "Neptune|Uranus": { plain: "imagination meets freedom — visionary ideas and sudden inspiration", pro: "Uranus–Neptune contact: visionary insight and generational idealism" },
-  "Pluto|Uranus": { plain: "freedom meets deep transformation — powerful change and breaking old patterns", pro: "Uranus–Pluto contact: revolutionary change and breaking entrenched patterns" },
-  "Mars|Mercury": { plain: "thinking meets drive — quick, sharp conversations and decisive action", pro: "Mercury–Mars contact: sharp debate, quick decisions, and mental energy" },
-  "Mercury|Venus": { plain: "thinking meets affection — pleasant, charming conversation and shared taste", pro: "Mercury–Venus contact: pleasant conversation, diplomacy, and aesthetic ideas" },
-  "Mercury|Uranus": { plain: "thinking meets freedom — original ideas and sudden insights", pro: "Mercury–Uranus contact: originality, insight, and unconventional thinking" },
-  "Mercury|Neptune": { plain: "thinking meets imagination — creative, intuitive communication that needs clarity", pro: "Mercury–Neptune contact: imagination, intuition, and possible vagueness" },
-  "Mercury|Pluto": { plain: "thinking meets depth — probing conversations that get to the truth", pro: "Mercury–Pluto contact: penetrating thought, investigation, and persuasive speech" },
-  "Mars|Sun": { plain: "confidence meets drive — energizing and motivating, sometimes competitive", pro: "Sun–Mars contact: energy, motivation, and competition or assertion" },
-  "Mars|Moon": { plain: "feelings meet drive — passionate and protective, sometimes reactive", pro: "Moon–Mars contact: emotional passion, protectiveness, and reactivity" },
-  "Mars|Neptune": { plain: "drive meets dreams — inspired action, or energy that drifts without a clear goal", pro: "Mars–Neptune contact: inspired action, idealism, and diffuse energy" },
-  "Mars|Uranus": { plain: "drive meets freedom — bold, fast, and sometimes impulsive", pro: "Mars–Uranus contact: boldness, speed, and impulsive action" },
-  "Jupiter|Pluto": { plain: "growth meets deep power — ambition and the drive to transform on a big scale", pro: "Jupiter–Pluto contact: ambition, influence, and large-scale transformation" },
-  "Jupiter|Neptune": { plain: "growth meets dreams — faith, imagination, and shared ideals", pro: "Jupiter–Neptune contact: faith, imagination, and idealism" },
-  "Jupiter|Uranus": { plain: "growth meets freedom — exciting opportunities and fresh perspectives", pro: "Jupiter–Uranus contact: opportunity, innovation, and sudden openings" },
-  "Neptune|Neptune": { plain: "two imaginations side by side — shared dreams, ideals, and sensitivities", pro: "Neptune–Neptune contact: shared generational ideals and imagination" },
-  "Pluto|Pluto": { plain: "two depths side by side — shared intensity and transformative experiences", pro: "Pluto–Pluto contact: shared generational intensity and transformation" },
-  "Uranus|Uranus": { plain: "two freedoms side by side — shared originality and appetite for change", pro: "Uranus–Uranus contact: shared generational change and independence" },
-  "Mercury|Moon|x": { plain: "", pro: "" },
-};
-
-function pairTheme(aId: string, bId: string): { plain: string; pro: string } {
-  const key = [aId, bId].sort().join("|");
-  const hit = PAIR_THEME[key];
-  if (hit && hit.plain) return hit;
-  const a = archetypeOf(aId);
-  const b = archetypeOf(bId);
-  if (aId === bId) {
-    return {
-      plain: "two expressions of " + a.plain + " side by side — how each person's " + a.plain + " lines up",
-      pro: aId + "–" + bId + " contact: how each chart's " + a.pro + " align",
-    };
-  }
-  return {
-    plain: a.plain + " meets " + b.plain + " — one side brings " + a.gives + ", the other brings " + b.gives,
-    pro: aId + "–" + bId + " contact links " + a.pro + " with " + b.pro,
-  };
-}
-
-const ASPECT_DYNAMIC: Record<AspectItem["type"], { plain: string; pro: string; best: string; watch: string }> = {
-  Conjunction: {
-    plain: "These two blend into one strong current: the themes fuse and amplify each other, for better or worse depending on the planets.",
-    pro: "Conjunction (0°): the two planets fuse and amplify one another; the most concentrated contact.",
-    best: "Use the combined intensity on purpose, toward something you both care about.",
-    watch: "The blend can get so strong that it's hard to tell whose need is whose.",
-  },
-  Trine: {
-    plain: "This flows easily: the two themes support each other naturally, so it can feel effortless — and easy to take for granted.",
-    pro: "Trine (120°): harmonious flow between the planets; natural talent and ease.",
-    best: "Lean on this when things get hard; it's a natural strength between you.",
-    watch: "Because it feels easy, it can go unnoticed or unused.",
-  },
-  Sextile: {
-    plain: "This is a helpful boost: the two themes cooperate when you actively use them, like an open door you choose to walk through.",
-    pro: "Sextile (60°): cooperative, opportunity-based contact that rewards conscious effort.",
-    best: "Take small, active steps to use it — it grows when you engage it.",
-    watch: "It won't activate by itself; it needs a little initiative.",
-  },
-  Square: {
-    plain: "This is a push to grow: the two themes rub against each other, creating friction that motivates change and builds strength.",
-    pro: "Square (90°): dynamic tension and friction that drives action and growth.",
-    best: "Name the friction, then turn it into action or a shared challenge.",
-    watch: "Reacting instead of responding can turn friction into repeated conflict.",
-  },
-  Opposition: {
-    plain: "This is a tug-of-war: the two themes sit across from each other, and the growth is in balancing both sides instead of picking one.",
-    pro: "Opposition (180°): polarity and awareness through the other; balance is the task.",
-    best: "See the other person's side as a complement, and take turns leading.",
-    watch: "Seeing it as 'me vs. you' instead of two halves of one whole.",
-  },
-};
-
-function orbStrength(orb: number): { label: string; plain: string; color: string } {
-  if (orb < 0.5) return { label: "Ultra-Exact · Core Signature", plain: "Ultra-exact — a core signature between you", color: "#F5B73B" };
-  if (orb <= 1.5) return { label: "Very Strong", plain: "Very strong", color: "#FBBF24" };
-  if (orb <= 3.0) return { label: "Clearly Felt", plain: "Clearly felt", color: "#5CE1E6" };
-  return { label: "Supporting Theme", plain: "Supporting theme", color: "#9AAAD4" };
-}
-
-function lensLine(lens: RelLens, aName: string, aId: string, bName: string, bId: string, type: AspectItem["type"], plain: boolean): string {
-  const a = archetypeOf(aId);
-  const b = archetypeOf(bId);
+function quickAspectSummary(aId: string, bId: string, aName: string, bName: string, type: AspectItem["type"], isSynastry: boolean): string {
+  const pa = PLAIN_PLANET[aId] ?? aId;
+  const pb = PLAIN_PLANET[bId] ?? bId;
   const hard = type === "Square" || type === "Opposition";
-  const tone = hard ? "the friction" : "the ease";
-  if (lens === "romantic") {
-    return plain
-      ? "As partners, " + aName + "'s " + a.plain + " and " + bName + "'s " + b.plain + " shape closeness and attraction, and " + tone + " shows up in how you comfort, desire, and reassure each other."
-      : "Romantic lens: " + aName + "'s " + aId + " and " + bName + "'s " + bId + " color intimacy, attraction, and emotional reassurance; " + tone + " is felt in closeness.";
+  if (isSynastry) {
+    if (type === "Conjunction") return aName + "'s " + pa + " and " + bName + "'s " + pb + " blend right on top of each other—loud, immediate, and hard to miss.";
+    if (hard) return aName + "'s " + pa + " rubs against " + bName + "'s " + pb + "—lively friction that pushes honesty and growth.";
+    return aName + "'s " + pa + " flows easily with " + bName + "'s " + pb + "—a supportive channel you can lean on.";
   }
-  if (lens === "family") {
-    return plain
-      ? "In family life, " + aName + "'s " + a.plain + " and " + bName + "'s " + b.plain + " show up in home routines and care, and " + tone + " appears in who steadies the household."
-      : "Family lens: " + aName + "'s " + aId + " and " + bName + "'s " + bId + " play out through household rhythm, care, and inherited patterns.";
-  }
-  if (lens === "friend") {
-    return plain
-      ? "As friends, " + aName + "'s " + a.plain + " and " + bName + "'s " + b.plain + " shape how you hang out, talk, and support each other, with " + tone + " showing in shared plans."
-      : "Friend lens: " + aName + "'s " + aId + " and " + bName + "'s " + bId + " influence camaraderie, shared interests, and mutual support.";
-  }
-  if (lens === "work") {
-    return plain
-      ? "At work, " + aName + "'s " + a.plain + " and " + bName + "'s " + b.plain + " affect how you split tasks and make decisions, and " + tone + " shows in getting things done together."
-      : "Work lens: " + aName + "'s " + aId + " and " + bName + "'s " + bId + " affect collaboration, decision-making, and execution.";
-  }
-  return plain
-    ? "In general, " + aName + "'s " + a.plain + " and " + bName + "'s " + b.plain + " color how you two respond to each other, and " + tone + " shows up whenever those themes meet."
-    : "General lens: " + aName + "'s " + aId + " and " + bName + "'s " + bId + " describe a neutral two-chart contact; " + tone + " appears when those significations interact.";
+  if (type === "Conjunction") return "Your " + pa + " and " + pb + " operate together as one blended drive inside your chart.";
+  if (hard) return "Creative tension between your " + pa + " and " + pb + " pushes you to balance both sides actively.";
+  return "Your " + pa + " and " + pb + " reinforce each other naturally, giving you a reliable built-in strength.";
 }
 
 const LENS_NAME: Record<RelLens, string> = { general: "General", romantic: "Romantic / Partner", family: "Family", friend: "Friend", work: "Work" };
@@ -1900,6 +1755,17 @@ function AstroWorkspace({
   const [compareBId, setCompareBId] = useState<string>("sample-b");
   const [lensTouched, setLensTouched] = useState<boolean>(false);
   const [openConn, setOpenConn] = useState<Record<string, boolean>>({});
+  const [readingsLib, setReadingsLib] = useState<ReadingsModule | null>(null);
+  const ensureReadingsLib = useCallback(() => {
+    if (!readingsLib) loadReadingsModule().then((m) => setReadingsLib(m)).catch(() => {});
+  }, [readingsLib]);
+  const toggleConn = useCallback((key: string) => {
+    setOpenConn((prev: Record<string, boolean>) => {
+      const next = !prev[key];
+      if (next && !readingsLib) loadReadingsModule().then((m) => setReadingsLib(m)).catch(() => {});
+      return { ...prev, [key]: next };
+    });
+  }, [readingsLib]);
 
   useEffect(() => {
     const saved = readSavedPeople();
@@ -4214,13 +4080,66 @@ function AstroWorkspace({
                 </table>
               </div>
                 <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 8, marginTop: 12 }}>
-                  {activePerson.planets.map((p) => (
-                    <div key={"m-" + p.id} style={{ padding: 10, borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(145,175,245,0.14)" }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: p.color }}>{p.glyph} {p.name} · {p.theme}</div>
-                      <div style={{ fontSize: 12, color: "#D6DFF8", marginTop: 4, lineHeight: 1.45 }}><strong style={{ color: "#F5B73B" }}>Tropical:</strong> {p.tropMeaning}</div>
-                      <div style={{ fontSize: 12, color: "#D6DFF8", marginTop: 3, lineHeight: 1.45 }}><strong style={{ color: "#34D399" }}>Vedic (Lahiri):</strong> {p.vedicMeaning}</div>
-                    </div>
-                  ))}
+                  {activePerson.planets.map((p) => {
+                    const pKey = "place-" + p.id;
+                    const pOpen = !!openConn[pKey];
+                    const td = dignityOf(p.id, signOfLon(p.tropLon));
+                    const sd = dignityOf(p.id, signOfLon(p.sidLon));
+                    const pr = readingsLib
+                      ? readingsLib.buildPlacementReadingDeep({
+                          planetId: p.id,
+                          planetName: p.name,
+                          tropStr: p.tropStr,
+                          tropHouse: p.tropHouse,
+                          sidStr: p.sidStr,
+                          sidHouse: p.sidHouse,
+                          retro: p.retro,
+                          dignityTrop: td,
+                          dignitySid: sd,
+                          plain,
+                        })
+                      : null;
+                    return (
+                      <div key={"m-" + p.id} style={{ borderRadius: 10, background: pOpen ? "rgba(245,183,59,0.05)" : "rgba(255,255,255,0.03)", border: "1px solid " + (pOpen ? "rgba(245,183,59,0.38)" : "rgba(145,175,245,0.14)"), alignSelf: "start", minWidth: 0 }}>
+                        <button
+                          type="button"
+                          aria-expanded={pOpen}
+                          onClick={() => toggleConn(pKey)}
+                          style={{ width: "100%", textAlign: "left", cursor: "pointer", background: "transparent", border: "none", color: "#EEF2FF", padding: 10, fontFamily: theme.font.family, boxSizing: "border-box" }}
+                        >
+                          <div style={{ fontSize: 12.5, fontWeight: 700, color: p.color }}>{p.glyph} {p.name}{p.retro ? " ℞" : ""} · {p.tropStr}</div>
+                          <div style={{ fontSize: 12, color: "#D6DFF8", marginTop: 4, lineHeight: 1.45 }}>{pr ? pr.summary : p.theme}</div>
+                          <div style={{ fontSize: 11, color: "#f5b942", marginTop: 5, fontWeight: 600 }}>{pOpen ? "Hide ▾" : "Tap for deeper reading ▸"}</div>
+                        </button>
+                        {pOpen && (
+                          <div style={{ padding: "9px 10px 11px", display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid rgba(145,175,245,0.12)" }}>
+                            {!pr ? (
+                              <div style={{ fontSize: 12, color: "#9AAAD4" }}>Loading deeper reading…</div>
+                            ) : (
+                              <>
+                                <div style={{ fontSize: 12, color: "#E6ECFF", lineHeight: 1.55 }}>{pr.drive}</div>
+                                <div style={{ fontSize: 12, color: "#D6DFF8", lineHeight: 1.5 }}><strong style={{ color: "#F5B73B" }}>Tropical: </strong>{pr.tropicalNote.replace(/^Tropical:\s*/, "")}</div>
+                                <div style={{ fontSize: 12, color: "#D6DFF8", lineHeight: 1.5 }}><strong style={{ color: "#34D399" }}>Vedic (Lahiri): </strong>{pr.vedicNote.replace(/^Vedic \(Lahiri\):\s*/, "")}</div>
+                                <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 7 }}>
+                                  <div style={{ fontSize: 11.5, color: "#D1FAE5", lineHeight: 1.5, padding: 8, borderRadius: 8, background: "rgba(52,211,153,0.07)", border: "1px solid rgba(52,211,153,0.22)" }}>
+                                    <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#34D399", marginBottom: 3 }}>At its best</div>
+                                    {pr.atBest}
+                                  </div>
+                                  <div style={{ fontSize: 11.5, color: "#FDA4AF", lineHeight: 1.5, padding: 8, borderRadius: 8, background: "rgba(251,113,133,0.07)", border: "1px solid rgba(251,113,133,0.22)" }}>
+                                    <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#FB7185", marginBottom: 3 }}>When it&apos;s off</div>
+                                    {pr.whenOff}
+                                  </div>
+                                </div>
+                                <div style={{ fontSize: 12, color: "#FFE4A3", lineHeight: 1.5, padding: 8, borderRadius: 8, background: "rgba(245,183,59,0.07)", border: "1px solid rgba(245,183,59,0.24)" }}>
+                                  <strong style={{ color: "#F5B73B" }}>Try this: </strong>{pr.tryThis}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -4232,53 +4151,81 @@ function AstroWorkspace({
                 {aspects.map((a) => {
                   const key = "natal-" + a.a + "-" + a.b + "-" + a.type;
                   const open = !!openConn[key];
-                  const themePair = pairTheme(a.a, a.b);
-                  const dyn = ASPECT_DYNAMIC[a.type];
-                  const strength = orbStrength(a.orb);
-                  const aa = archetypeOf(a.a);
-                  const bb = archetypeOf(a.b);
+                  const paObj = activePerson.planets.find((p) => p.id === a.a);
+                  const pbObj = activePerson.planets.find((p) => p.id === a.b);
+                  const qb = quickOrbBadge(a.orb, false, plain);
+                  const reading = readingsLib
+                    ? readingsLib.buildNatalAspectReading({
+                        personName: activePerson.name,
+                        aId: a.a,
+                        bId: a.b,
+                        aPlanetName: paObj?.name ?? a.a,
+                        bPlanetName: pbObj?.name ?? a.b,
+                        aSignStr: paObj?.tropStr,
+                        bSignStr: pbObj?.tropStr,
+                        aHouse: paObj?.tropHouse,
+                        bHouse: pbObj?.tropHouse,
+                        aspectType: a.type,
+                        orb: a.orb,
+                        plain,
+                        systemLabel: "Tropical",
+                      })
+                    : null;
                   return (
                     <div key={key} style={{ borderRadius: 10, background: open ? "rgba(245,183,59,0.06)" : "rgba(255,255,255,0.03)", border: "1px solid " + (open ? "rgba(245,183,59,0.45)" : "rgba(145,175,245,0.14)"), alignSelf: "start", minWidth: 0 }}>
                       <button
                         type="button"
                         aria-expanded={open}
-                        onClick={() => setOpenConn((prev: Record<string, boolean>) => ({ ...prev, [key]: !prev[key] }))}
-                        style={{ width: "100%", textAlign: "left", cursor: "pointer", background: "transparent", border: "none", color: "#EEF2FF", padding: 10, fontFamily: theme.font.family, boxSizing: "border-box" }}
+                        onClick={() => toggleConn(key)}
+                        style={{ width: "100%", textAlign: "left", cursor: "pointer", background: "transparent", border: "none", color: "#EEF2FF", padding: 11, fontFamily: theme.font.family, boxSizing: "border-box" }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}>
-                          <span style={{ fontSize: 13, fontWeight: 700 }}>{a.a} {ASPECT_GLYPH[a.type]} {a.b}</span>
+                          <span style={{ fontSize: 13, fontWeight: 700 }}>{paObj?.name ?? a.a} {ASPECT_GLYPH[a.type]} {pbObj?.name ?? a.b}</span>
                           <span style={{ fontSize: 10.5, color: "#FFE4A3", border: "1px solid rgba(245,183,59,0.4)", borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap" }}>
-                            {plainAspectLabel(a.type, plain)}{plain ? "" : " · " + a.orb.toFixed(2) + "°"}
+                            {plainAspectLabel(a.type, plain)} · {a.orb.toFixed(2)}°
                           </span>
                         </div>
-                        <div style={{ fontSize: 11.5, color: "#9AAAD4", marginTop: 4 }}>
-                          {plain ? a.type + " · orb " + a.orb.toFixed(2) + "° · " : "Orb " + a.orb.toFixed(2) + "° · "}
-                          {(PLAIN_PLANET[a.a] ?? a.a) + " meets " + (PLAIN_PLANET[a.b] ?? a.b)}
+                        <div style={{ fontSize: 12, color: "#C5D0F0", marginTop: 5, lineHeight: 1.45 }}>
+                          {reading ? reading.summary : quickAspectSummary(a.a, a.b, activePerson.name, activePerson.name, a.type, false)}
                         </div>
-                        <div style={{ fontSize: 11, color: "#f5b942", marginTop: 5, fontWeight: 600 }}>{open ? "Hide ▾" : "Tap for deeper reading ▸"}</div>
+                        <div style={{ fontSize: 11, color: "#f5b942", marginTop: 6, fontWeight: 600 }}>{open ? "Hide ▾" : "Tap for deeper reading ▸"}</div>
                       </button>
                       {open && (
-                        <div style={{ padding: "0 10px 11px", display: "flex", flexDirection: "column", gap: 7 }}>
-                          <span style={{ alignSelf: "flex-start", fontSize: 10.5, fontWeight: 700, color: strength.color, border: "1px solid " + strength.color + "88", borderRadius: 999, padding: "1px 7px" }}>
-                            {plain ? strength.plain.replace(" between you", " in your chart") : strength.label} · {a.orb.toFixed(2)}°
-                          </span>
-                          <div style={{ fontSize: 12.5, color: "#E6ECFF", lineHeight: 1.5 }}>
-                            {plain ? "Inside " + activePerson.name + "'s own chart, " + themePair.plain + "." : a.a + " " + a.type.toLowerCase() + " " + a.b + " (orb " + a.orb.toFixed(2) + "°): " + themePair.pro + "."}
-                          </div>
-                          <div style={{ fontSize: 12, color: "#D6DFF8", lineHeight: 1.5 }}>
-                            <strong style={{ color: "#f5b942" }}>{plain ? "How this aspect works: " : "Aspect dynamic: "}</strong>{plain ? dyn.plain.replace("between you", "within you") : dyn.pro}
-                          </div>
-                          <div style={{ fontSize: 12, color: "#D6DFF8", lineHeight: 1.5 }}>
-                            {plain
-                              ? "Your " + a.a + " (" + aa.plain + ") brings " + aa.gives + ", while your " + a.b + " (" + bb.plain + ") wants " + bb.needs + "."
-                              : a.a + " signifies " + aa.pro + "; " + a.b + " signifies " + bb.pro + "."}
-                          </div>
-                          <div style={{ fontSize: 12, color: "#D1FAE5", lineHeight: 1.5 }}>
-                            <strong>Best way to use it: </strong>{dyn.best.replace("you both care about", "you care about").replace("between you", "in you")} {aa.best}
-                          </div>
-                          <div style={{ fontSize: 12, color: "#FDA4AF", lineHeight: 1.5 }}>
-                            <strong>Watch-Out: </strong>{dyn.watch} {bb.watch}
-                          </div>
+                        <div style={{ padding: "10px 11px 12px", display: "flex", flexDirection: "column", gap: 9, borderTop: "1px solid rgba(245,183,59,0.18)" }}>
+                          {!reading ? (
+                            <div style={{ fontSize: 12, color: "#9AAAD4" }}>Loading deeper reading…</div>
+                          ) : (
+                            <>
+                              <span style={{ alignSelf: "flex-start", fontSize: 10.5, fontWeight: 700, color: reading.orbColor || qb.color, border: "1px solid " + (reading.orbColor || qb.color) + "88", borderRadius: 999, padding: "2px 8px" }}>
+                                {reading.orbBadge}
+                              </span>
+                              <div style={{ fontSize: 12.5, color: "#E6ECFF", lineHeight: 1.55 }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#F5B73B", marginBottom: 3 }}>The energies</div>
+                                {reading.energies}
+                              </div>
+                              <div style={{ fontSize: 12.5, color: "#D6DFF8", lineHeight: 1.55 }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#C084FC", marginBottom: 3 }}>How they interact</div>
+                                {reading.interaction}
+                              </div>
+                              <div style={{ fontSize: 12.5, color: "#D6DFF8", lineHeight: 1.55, padding: 9, borderRadius: 8, background: "rgba(92,225,230,0.06)", border: "1px solid rgba(92,225,230,0.22)" }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#5CE1E6", marginBottom: 3 }}>How it can play out</div>
+                                {reading.playsOut}
+                              </div>
+                              <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 7 }}>
+                                <div style={{ fontSize: 12, color: "#D1FAE5", lineHeight: 1.5, padding: 9, borderRadius: 8, background: "rgba(52,211,153,0.07)", border: "1px solid rgba(52,211,153,0.22)" }}>
+                                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#34D399", marginBottom: 3 }}>At its best</div>
+                                  {reading.atBest}
+                                </div>
+                                <div style={{ fontSize: 12, color: "#FDA4AF", lineHeight: 1.5, padding: 9, borderRadius: 8, background: "rgba(251,113,133,0.07)", border: "1px solid rgba(251,113,133,0.22)" }}>
+                                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#FB7185", marginBottom: 3 }}>When it&apos;s off</div>
+                                  {reading.whenOff}
+                                </div>
+                              </div>
+                              <div style={{ fontSize: 12, color: "#FFE4A3", lineHeight: 1.5, padding: 9, borderRadius: 8, background: "rgba(245,183,59,0.08)", border: "1px solid rgba(245,183,59,0.26)" }}>
+                                <strong style={{ color: "#F5B73B" }}>Try this: </strong>{reading.tryThis}
+                              </div>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -4571,59 +4518,91 @@ function AstroWorkspace({
                   {synTrop.map((h) => {
                     const key = "syn-" + h.a.id + "-" + h.b.id + "-" + h.type;
                     const open = !!openConn[key];
-                    const themePair = pairTheme(h.a.id, h.b.id);
-                    const dyn = ASPECT_DYNAMIC[h.type];
-                    const strength = orbStrength(h.orb);
-                    const aa = archetypeOf(h.a.id);
-                    const bb = archetypeOf(h.b.id);
+                    const qb = quickOrbBadge(h.orb, true, plain);
+                    const reading = readingsLib
+                      ? readingsLib.buildSynastryReading({
+                          aName: activePerson.name,
+                          bName: b.name,
+                          aId: h.a.id,
+                          bId: h.b.id,
+                          aPlanetName: h.a.name,
+                          bPlanetName: h.b.name,
+                          aSignStr: h.a.tropStr,
+                          bSignStr: h.b.tropStr,
+                          aHouse: h.a.tropHouse,
+                          bHouse: h.b.tropHouse,
+                          aspectType: h.type,
+                          orb: h.orb,
+                          lens: relLens,
+                          plain,
+                          systemLabel: "Tropical",
+                        })
+                      : null;
                     return (
                       <div key={key} style={{ borderRadius: 10, background: open ? "rgba(192,132,252,0.07)" : "rgba(255,255,255,0.03)", border: "1px solid " + (open ? "rgba(192,132,252,0.45)" : "rgba(145,175,245,0.14)"), alignSelf: "start", minWidth: 0 }}>
                         <button
                           type="button"
                           aria-expanded={open}
-                          onClick={() => setOpenConn((prev: Record<string, boolean>) => ({ ...prev, [key]: !prev[key] }))}
-                          style={{ width: "100%", textAlign: "left", cursor: "pointer", background: "transparent", border: "none", color: "#EEF2FF", padding: 10, fontFamily: theme.font.family, boxSizing: "border-box" }}
+                          onClick={() => toggleConn(key)}
+                          style={{ width: "100%", textAlign: "left", cursor: "pointer", background: "transparent", border: "none", color: "#EEF2FF", padding: 11, fontFamily: theme.font.family, boxSizing: "border-box" }}
                         >
-                          <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
-                            <span style={{ fontSize: 12.5, fontWeight: 700 }}>{activePerson.name}'s {h.a.name} {ASPECT_GLYPH[h.type]} {b.name}'s {h.b.name}</span>
-                            <span style={{ fontSize: 10.5, color: "#FFE4A3", whiteSpace: "nowrap" }}>{h.orb.toFixed(2)}°</span>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "baseline" }}>
+                            <span style={{ fontSize: 13, fontWeight: 700 }}>{activePerson.name}&apos;s {h.a.name} {ASPECT_GLYPH[h.type]} {b.name}&apos;s {h.b.name}</span>
+                            <span style={{ fontSize: 10.5, color: "#FFE4A3", whiteSpace: "nowrap", fontWeight: 600 }}>{h.orb.toFixed(2)}°</span>
                           </div>
-                          <div style={{ fontSize: 11.5, color: "#C5D0F0", marginTop: 3 }}>{plainAspectLabel(h.type, plain)}</div>
-                          {!plain && <div style={{ fontSize: 11, color: "#9AAAD4", marginTop: 2 }}>{h.a.tropStr} · {h.b.tropStr}</div>}
-                          <div style={{ fontSize: 11, color: "#C084FC", marginTop: 5, fontWeight: 600 }}>{open ? "Hide ▾" : "Tap for deeper reading ▸"}</div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 4 }}>
+                            <span style={{ fontSize: 11, color: "#C5D0F0", fontWeight: 600 }}>{plainAspectLabel(h.type, plain)}</span>
+                            <span style={{ fontSize: 10.5, fontWeight: 700, color: reading ? reading.orbColor : qb.color, border: "1px solid " + (reading ? reading.orbColor : qb.color) + "66", borderRadius: 999, padding: "0px 6px" }}>
+                              {reading ? reading.orbBadge.split(" · ")[0] : qb.label}
+                            </span>
+                          </div>
+                          {!plain && <div style={{ fontSize: 11, color: "#9AAAD4", marginTop: 3 }}>{h.a.tropStr} · {h.b.tropStr}</div>}
+                          <div style={{ fontSize: 12, color: "#D6DFF8", marginTop: 6, lineHeight: 1.45 }}>
+                            {reading ? reading.summary : quickAspectSummary(h.a.id, h.b.id, activePerson.name, b.name, h.type, true)}
+                          </div>
+                          <div style={{ fontSize: 11, color: "#C084FC", marginTop: 6, fontWeight: 600 }}>{open ? "Hide ▾" : "Tap for deeper reading ▸"}</div>
                         </button>
                         {open && (
-                          <div style={{ padding: "0 10px 11px", display: "flex", flexDirection: "column", gap: 7 }}>
-                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                              <span style={{ fontSize: 10.5, fontWeight: 700, color: strength.color, border: "1px solid " + strength.color + "88", borderRadius: 999, padding: "1px 7px" }}>
-                                {plain ? strength.plain : strength.label} · {h.orb.toFixed(2)}°
-                              </span>
-                              <span style={{ fontSize: 10.5, fontWeight: 600, color: "#C5D0F0", border: "1px solid rgba(145,175,245,0.3)", borderRadius: 999, padding: "1px 7px" }}>
-                                {plain ? h.type : h.type + " · orb " + h.orb.toFixed(2) + "°"}
-                              </span>
-                            </div>
-                            <div style={{ fontSize: 12.5, color: "#E6ECFF", lineHeight: 1.5 }}>
-                              {plain
-                                ? "Between " + activePerson.name + " and " + b.name + ", " + themePair.plain + "."
-                                : activePerson.name + "'s " + h.a.name + " (" + h.a.tropStr + ") " + h.type.toLowerCase() + " " + b.name + "'s " + h.b.name + " (" + h.b.tropStr + "): " + themePair.pro + ". " + activePerson.name + "'s " + h.a.name + " activates " + b.name + "'s " + h.b.name + "."}
-                            </div>
-                            <div style={{ fontSize: 12, color: "#D6DFF8", lineHeight: 1.5 }}>
-                              <strong style={{ color: "#C084FC" }}>{plain ? "How this connection works: " : "Aspect dynamic: "}</strong>{plain ? dyn.plain : dyn.pro}
-                            </div>
-                            <div style={{ fontSize: 12, color: "#D6DFF8", lineHeight: 1.5 }}>
-                              {plain
-                                ? activePerson.name + "'s " + h.a.name + " brings " + aa.gives + "; " + b.name + "'s " + h.b.name + " wants " + bb.needs + "."
-                                : h.a.name + " signifies " + aa.pro + "; " + h.b.name + " signifies " + bb.pro + "."}
-                            </div>
-                            <div style={{ fontSize: 12, color: "#D6DFF8", lineHeight: 1.5, padding: 8, borderRadius: 8, background: "rgba(92,225,230,0.06)", border: "1px solid rgba(92,225,230,0.22)" }}>
-                              <strong style={{ color: "#5CE1E6" }}>How it shows up ({LENS_NAME[relLens]}): </strong>{lensLine(relLens, activePerson.name, h.a.id, b.name, h.b.id, h.type, plain)}
-                            </div>
-                            <div style={{ fontSize: 12, color: "#D1FAE5", lineHeight: 1.5 }}>
-                              <strong>{plain ? "Best way to use it: " : "Best Way to Use It: "}</strong>{dyn.best} {bb.best}
-                            </div>
-                            <div style={{ fontSize: 12, color: "#FDA4AF", lineHeight: 1.5 }}>
-                              <strong>Watch-Out: </strong>{dyn.watch} {aa.watch}
-                            </div>
+                          <div style={{ padding: "10px 11px 12px", display: "flex", flexDirection: "column", gap: 9, borderTop: "1px solid rgba(192,132,252,0.22)" }}>
+                            {!reading ? (
+                              <div style={{ fontSize: 12, color: "#9AAAD4" }}>Loading deeper reading…</div>
+                            ) : (
+                              <>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                  <span style={{ fontSize: 10.5, fontWeight: 700, color: reading.orbColor, border: "1px solid " + reading.orbColor + "88", borderRadius: 999, padding: "2px 8px" }}>
+                                    {reading.orbBadge}
+                                  </span>
+                                  <span style={{ fontSize: 10.5, fontWeight: 600, color: "#C5D0F0", border: "1px solid rgba(145,175,245,0.3)", borderRadius: 999, padding: "2px 8px" }}>
+                                    {h.type} · Tropical
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 12.5, color: "#E6ECFF", lineHeight: 1.55 }}>
+                                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#F5B73B", marginBottom: 3 }}>The energies</div>
+                                  {reading.energies}
+                                </div>
+                                <div style={{ fontSize: 12.5, color: "#D6DFF8", lineHeight: 1.55 }}>
+                                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#C084FC", marginBottom: 3 }}>How they interact</div>
+                                  {reading.interaction}
+                                </div>
+                                <div style={{ fontSize: 12.5, color: "#D6DFF8", lineHeight: 1.55, padding: 9, borderRadius: 8, background: "rgba(92,225,230,0.06)", border: "1px solid rgba(92,225,230,0.22)" }}>
+                                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#5CE1E6", marginBottom: 3 }}>How it can play out · {LENS_NAME[relLens]}</div>
+                                  {reading.playsOut}
+                                </div>
+                                <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 7 }}>
+                                  <div style={{ fontSize: 12, color: "#D1FAE5", lineHeight: 1.5, padding: 9, borderRadius: 8, background: "rgba(52,211,153,0.07)", border: "1px solid rgba(52,211,153,0.22)" }}>
+                                    <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#34D399", marginBottom: 3 }}>At its best</div>
+                                    {reading.atBest}
+                                  </div>
+                                  <div style={{ fontSize: 12, color: "#FDA4AF", lineHeight: 1.5, padding: 9, borderRadius: 8, background: "rgba(251,113,133,0.07)", border: "1px solid rgba(251,113,133,0.22)" }}>
+                                    <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#FB7185", marginBottom: 3 }}>When it&apos;s off</div>
+                                    {reading.whenOff}
+                                  </div>
+                                </div>
+                                <div style={{ fontSize: 12, color: "#FFE4A3", lineHeight: 1.5, padding: 9, borderRadius: 8, background: "rgba(245,183,59,0.08)", border: "1px solid rgba(245,183,59,0.26)" }}>
+                                  <strong style={{ color: "#F5B73B" }}>Try this: </strong>{reading.tryThis}
+                                </div>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>
